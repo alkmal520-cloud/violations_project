@@ -166,7 +166,6 @@ class Case(Base):
     VariableDate = Column(Text, nullable=True)
     CaseNumber = Column(Text, index=True, nullable=True)
     CaseDate = Column(Text, nullable=True)
-    NationalID = Column(Text, nullable=True)
     year = Column(Text, index=True, nullable=True)
     StopNumber = Column(Text, nullable=True)
     AdminNumber = Column(Text, nullable=True)
@@ -176,8 +175,17 @@ class Case(Base):
     Notes = Column(Text, nullable=True)
     Latitude = Column(Text, nullable=True)
     Longitude = Column(Text, nullable=True)
-    OffenderID = Column(BigInteger, nullable=True)
-    LocationID = Column(BigInteger, nullable=True)
+
+
+class ExecutionStatus(Base):
+    __tablename__ = "tbl_executionstatus"
+    ExecutionStatusID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
+    CaseID = Column(BigInteger, nullable=True)
+    ExecutionStatusName = Column(Text, index=True, nullable=True)
+    procedure = Column(Text, nullable=True)
+    ExecutionLevel = Column("Execution level", Text, nullable=True)
+    Notes = Column(Text, nullable=True)
+    IsClosed = Column(Boolean, nullable=True)
 
 
 class Offender(Base):
@@ -199,19 +207,6 @@ class Location(Base):
     DistrictName = Column(Text, index=True, nullable=True)
     FullAddress = Column(Text, nullable=True)
     Landmark = Column(Text, nullable=True)
-
-
-class ExecutionStatus(Base):
-    __tablename__ = "tbl_executionstatus"
-    ExecutionStatusID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    StatusID = Column(BigInteger, nullable=True)
-    CaseID = Column(BigInteger, nullable=True)
-    ExecutionStatusName = Column(Text, index=True, nullable=True)
-    procedure = Column(Text, nullable=True)
-    ExecutionLevel = Column("Execution level", Text, nullable=True)
-    Notes = Column(Text, nullable=True)
-    IsClosed = Column(Boolean, nullable=True)
-
 
 class Judgement(Base):
     __tablename__ = "tbl_judgements"
