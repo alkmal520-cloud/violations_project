@@ -438,7 +438,66 @@ def build_filtered_cases_query(
         query = query.filter(Case.year == str(year).strip())
 
     return query.order_by(Case.CaseID.desc())
-# --- مسارات المصادقة والمستخدمين ---
+class LoginPayload(BaseModel):
+    username: str
+    password: str
+
+
+class UserPayload(BaseModel):
+    Username: str
+    Password: Optional[str] = ""
+    FullName: Optional[str] = ""
+    Role: Optional[str] = "DataEntry"
+    IsActive: Optional[bool] = True
+
+
+class CaseFullPayload(BaseModel):
+    SerialNo: Optional[str] = None
+    VariableCode: Optional[str] = ""
+    VariableDate: Optional[str] = ""
+    CaseNumber: Optional[str] = ""
+    CaseDate: Optional[str] = ""
+    year: Optional[str] = None
+    StopNumber: Optional[str] = ""
+    AdminNumber: Optional[str] = ""
+    DecisionNumber: Optional[str] = ""
+    DecisionDate: Optional[str] = ""
+    AreaSize: Optional[str] = None
+    Notes: Optional[str] = ""
+    Latitude: Optional[str] = ""
+    Longitude: Optional[str] = ""
+    OffenderName: Optional[str] = ""
+    OffenderNationalID: Optional[str] = None
+    OffenderAddress: Optional[str] = ""
+    Phone: Optional[str] = None
+    OffenderNotes: Optional[str] = ""
+    StreetName: Optional[str] = ""
+    DistrictName: Optional[str] = ""
+    FullAddress: Optional[str] = ""
+    Landmark: Optional[str] = ""
+    ExecutionStatusName: Optional[str] = "تنفيذ جزئي"
+    procedure: Optional[str] = ""
+    ExecutionLevel: Optional[str] = ""
+    ExecNotes: Optional[str] = ""
+    HasAppeal: Optional[bool] = False
+    CourtDecision: Optional[str] = ""
+    CourtDecisionDate: Optional[str] = None
+    DeputyGovernorDecision: Optional[str] = None
+    DateDeputyGovernorDecision: Optional[str] = None
+    FinalJudgement: Optional[str] = None
+    FinalJudgementDate: Optional[str] = None
+    TheFine: Optional[str] = None
+    NonExecutionNumber: Optional[str] = None
+    DepartmentIssueDate: Optional[str] = None
+    FelonyNumber: Optional[str] = None
+    JudgementNotes: Optional[str] = ""
+    ReconciliationNumber: Optional[str] = ""
+    ReconciliationDate: Optional[str] = ""
+    FineAmount: Optional[str] = None
+    ReconNotes: Optional[str] = ""
+    ViolationTypeName: Optional[str] = ""
+    ViolationDescription: Optional[str] = ""
+    # --- مسارات المصادقة والمستخدمين ---
 @app.post("/api/auth/login")
 def api_login(payload: LoginPayload, db: Session = Depends(get_db)):
     clean_username = (payload.username or "").strip()
