@@ -3,16 +3,15 @@ import math
 import io
 import glob
 import json
-import subprocess
 from datetime import datetime, timedelta
 from typing import Optional
-from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response, status, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, Query, Response, status, UploadFile, File
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
-from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, Float, func, or_
+from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, func, or_, inspect as sa_inspect
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from passlib.context import CryptContext
 import jwt
@@ -55,12 +54,13 @@ for font_path in POSSIBLE_FONT_PATHS:
         except Exception:
             pass
 
+
 def ar_text(text):
-    if not text or str(text).strip() in ["", "None", "nan"]:
+    if not text or str(text).strip() in ["", "None", "nan", "-"]:
         return "-"
     reshaped_text = arabic_reshaper.reshape(str(text))
-    bidi_text = get_display(reshaped_text)
-    return bidi_text
+    return get_display(reshaped_text)
+
 
 # --- إعدادات الأمان والتشفير العالمي ---
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "SUPER_SECURE_ENTERPRISE_KEY_2026_987654321_ROO7")
@@ -70,26 +70,30 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 480
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 security = HTTPBearer()
 
+
 def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
+
 
 def get_password_hash(password):
     return pwd_context.hash(password)
 
+
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=15))
+    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
+
 def decode_access_token(token: str):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="انتهت صلاحية الجلسة الأمنية، يرجى إعادة تسجيل الدخول")
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="رمز المصادقة غير صالح")
+
 
 # --- اتصال قاعدة البيانات PostgreSQL (محلي / شبكة محلية / سحابي عبر متغيرات البيئة) ---
 POSTGRES_USER = os.getenv("DB_USER", "postgres")
@@ -110,33 +114,44 @@ else:
     SQLALCHEMY_DATABASE_URL = f"postgresql+psycopg2://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
 
 engine_connect_args = {}
-if "sslmode=" not in SQLALCHEMY_DATABASE_URL and ("supabase.co" in SQLALCHEMY_DATABASE_URL or "neon.tech" in SQLALCHEMY_DATABASE_URL or "render.com" in SQLALCHEMY_DATABASE_URL or os.getenv("DB_SSLMODE") == "require"):
+if "sslmode=" not in SQLALCHEMY_DATABASE_URL and (
+    "supabase.co" in SQLALCHEMY_DATABASE_URL
+    or "neon.tech" in SQLALCHEMY_DATABASE_URL
+    or "render.com" in SQLALCHEMY_DATABASE_URL
+    or os.getenv("DB_SSLMODE") == "require"
+):
     engine_connect_args["sslmode"] = "require"
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args=engine_connect_args,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20
+    pool_recycle=1800,
+    pool_size=15,
+    max_overflow=30
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-from sqlalchemy import inspect as sa_inspect
+_COLUMNS_CACHE: dict[str, set] = {}
 
 
 def _get_table_columns(table_name: str) -> set:
+    if table_name in _COLUMNS_CACHE and _COLUMNS_CACHE[table_name]:
+        return _COLUMNS_CACHE[table_name]
     try:
         inspector = sa_inspect(engine)
         if table_name in inspector.get_table_names():
-            return {col["name"] for col in inspector.get_columns(table_name)}
+            cols = {col["name"] for col in inspector.get_columns(table_name)}
+            if cols:
+                _COLUMNS_CACHE[table_name] = cols
+                return cols
     except Exception:
         pass
     return set()
 
 
-# --- النماذج والجداول السيادية (متوافقة مع أنواع قاعدة البيانات السحابية والبيانات النصية) ---
+# --- النماذج والجداول السيادية (مطابقة لبنية pgAdmin ومفهرسة للأداء العالي) ---
 class User(Base):
     __tablename__ = "tbl_users"
     UserID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
@@ -153,36 +168,37 @@ class AuditLog(Base):
     LogID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
     Username = Column(Text, index=True, nullable=True)
     ActionType = Column(Text, index=True, nullable=True)
-    TargetTable = Column(Text, nullable=True)
+    TargetTable = Column(Text, index=True, nullable=True)
     Details = Column(Text, nullable=True)
-    Timestamp = Column(Text, nullable=True)
+    Timestamp = Column(Text, index=True, nullable=True)
 
 
 class Case(Base):
     __tablename__ = "tbl_cases"
     CaseID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    SerialNo = Column(Text, nullable=True)
+    SerialNo = Column(BigInteger, index=True, nullable=True)
     VariableCode = Column(Text, index=True, nullable=True)
     VariableDate = Column(Text, nullable=True)
     CaseNumber = Column(Text, index=True, nullable=True)
     CaseDate = Column(Text, nullable=True)
-    year = Column(Text, index=True, nullable=True)
+    year = Column(BigInteger, index=True, nullable=True)
     StopNumber = Column(Text, nullable=True)
     AdminNumber = Column(Text, nullable=True)
     DecisionNumber = Column(Text, index=True, nullable=True)
     DecisionDate = Column(Text, nullable=True)
     AreaSize = Column(Text, nullable=True)
     Notes = Column(Text, nullable=True)
-    Latitude = Column(Text, nullable=True)
-    Longitude = Column(Text, nullable=True)
+    Latitude = Column(Text, index=True, nullable=True)
+    Longitude = Column(Text, index=True, nullable=True)
 
 
 class ExecutionStatus(Base):
     __tablename__ = "tbl_executionstatus"
     ExecutionStatusID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     ExecutionStatusName = Column(Text, index=True, nullable=True)
     procedure = Column(Text, nullable=True)
+    ExecutionDate = Column(Text, nullable=True)
     ExecutionLevel = Column("Execution level", Text, nullable=True)
     Notes = Column(Text, nullable=True)
     IsClosed = Column(Boolean, nullable=True)
@@ -191,7 +207,7 @@ class ExecutionStatus(Base):
 class Offender(Base):
     __tablename__ = "tbl_offenders"
     OffenderID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     OffenderName = Column(Text, index=True, nullable=True)
     NationalID = Column(Text, index=True, nullable=True)
     OffenderAddress = Column(Text, nullable=True)
@@ -202,16 +218,17 @@ class Offender(Base):
 class Location(Base):
     __tablename__ = "tbl_locations"
     LocationID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     StreetName = Column(Text, index=True, nullable=True)
     DistrictName = Column(Text, index=True, nullable=True)
     FullAddress = Column(Text, nullable=True)
     Landmark = Column(Text, nullable=True)
 
+
 class Judgement(Base):
     __tablename__ = "tbl_judgements"
     JudgementID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     HasAppeal = Column(Boolean, nullable=True)
     CourtDecision = Column(Text, nullable=True)
     CourtDecisionDate = Column(Text, nullable=True)
@@ -229,8 +246,8 @@ class Judgement(Base):
 class Reconciliation(Base):
     __tablename__ = "tbl_reconciliation"
     ReconciliationID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
-    ReconciliationNumber = Column(Text, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
+    ReconciliationNumber = Column(Text, index=True, nullable=True)
     ReconciliationDate = Column(Text, nullable=True)
     FineAmount = Column(Text, nullable=True)
     NonExecutionNumber = Column(Text, nullable=True)
@@ -241,15 +258,15 @@ class Reconciliation(Base):
 class ViolationType(Base):
     __tablename__ = "tbl_violationtypes"
     ViolationTypeID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
-    ViolationTypeName = Column(Text, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
+    ViolationTypeName = Column(Text, index=True, nullable=True)
     ViolationDescription = Column(Text, nullable=True)
 
 
 class Archive(Base):
     __tablename__ = "tbl_Archive"
     ArchiveID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     FileType = Column(Text, nullable=True)
     FileName = Column(Text, nullable=True)
     FilePath = Column(Text, nullable=True)
@@ -261,7 +278,7 @@ try:
 except Exception as db_init_err:
     print(f"Warning during metadata create_all: {db_init_err}")
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة (السحابة)", version="26.11.28")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة (السحابة)", version="26.11.29")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -307,6 +324,59 @@ def get_current_user_payload(credentials: HTTPAuthorizationCredentials = Depends
     return decode_access_token(credentials.credentials)
 
 
+def _safe_text(val, default=""):
+    if val is None:
+        return default
+    s = str(val).strip()
+    return default if s.lower() in ("", "none", "nan") else s
+
+
+def _safe_int_or_none(val):
+    if val is None or val == "":
+        return None
+    try:
+        if isinstance(val, float) and math.isnan(val):
+            return None
+        return int(float(str(val).strip()))
+    except Exception:
+        return None
+
+
+def _safe_float_or_none(val):
+    if val is None or val == "":
+        return None
+    try:
+        f = float(str(val).strip())
+        return None if math.isnan(f) else f
+    except Exception:
+        return None
+
+
+def _has_attr(obj, attr_name):
+    return obj is not None and hasattr(obj, attr_name)
+
+
+def _get_attr(obj, attr_name, default=None):
+    if obj is None or not hasattr(obj, attr_name):
+        return default
+    return getattr(obj, attr_name)
+
+
+def _clean_numeric_text(val):
+    s = _safe_text(val, "")
+    if not s:
+        return ""
+    if s.endswith(".0"):
+        s = s[:-2]
+    try:
+        f = float(s)
+        if not math.isnan(f) and f.is_integer() and "e" not in s.lower():
+            return str(int(f))
+    except Exception:
+        pass
+    return s
+
+
 def build_filtered_cases_query(
     db: Session,
     q: Optional[str] = "",
@@ -328,22 +398,32 @@ def build_filtered_cases_query(
     off_cols = _get_table_columns("tbl_offenders")
     loc_cols = _get_table_columns("tbl_locations")
     exec_cols = _get_table_columns("tbl_executionstatus")
+    judg_cols = _get_table_columns("tbl_judgements")
+    recon_cols = _get_table_columns("tbl_reconciliation")
     vtype_cols = _get_table_columns("tbl_violationtypes")
 
-    query = db.query(Case, Offender, Location, ExecutionStatus)
+    query = db.query(
+        Case,
+        Offender,
+        Location,
+        ExecutionStatus,
+        Judgement,
+        Reconciliation,
+        ViolationType,
+    )
 
-    if "OffenderID" in case_cols and "OffenderID" in off_cols:
-        query = query.outerjoin(Offender, Case.OffenderID == Offender.OffenderID)
-    elif "CaseID" in off_cols:
+    if "CaseID" in off_cols:
         query = query.outerjoin(Offender, Case.CaseID == Offender.CaseID)
-
-    if "LocationID" in case_cols and "LocationID" in loc_cols:
-        query = query.outerjoin(Location, Case.LocationID == Location.LocationID)
-    elif "CaseID" in loc_cols:
+    if "CaseID" in loc_cols:
         query = query.outerjoin(Location, Case.CaseID == Location.CaseID)
-
     if "CaseID" in exec_cols:
         query = query.outerjoin(ExecutionStatus, Case.CaseID == ExecutionStatus.CaseID)
+    if "CaseID" in judg_cols:
+        query = query.outerjoin(Judgement, Case.CaseID == Judgement.CaseID)
+    if "CaseID" in recon_cols:
+        query = query.outerjoin(Reconciliation, Case.CaseID == Reconciliation.CaseID)
+    if "CaseID" in vtype_cols:
+        query = query.outerjoin(ViolationType, Case.CaseID == ViolationType.CaseID)
 
     if var_code and var_code.strip() and "VariableCode" in case_cols:
         query = query.filter(Case.VariableCode.ilike(f"%{var_code.strip()}%"))
@@ -352,15 +432,8 @@ def build_filtered_cases_query(
     if decision_no and decision_no.strip() and "DecisionNumber" in case_cols:
         query = query.filter(Case.DecisionNumber.ilike(f"%{decision_no.strip()}%"))
 
-    if national_id and national_id.strip():
-        nat_q = f"%{national_id.strip()}%"
-        nat_filters = []
-        if "NationalID" in off_cols:
-            nat_filters.append(Offender.NationalID.ilike(nat_q))
-        if "NationalID" in case_cols:
-            nat_filters.append(Case.NationalID.ilike(nat_q))
-        if nat_filters:
-            query = query.filter(or_(*nat_filters))
+    if national_id and national_id.strip() and "NationalID" in off_cols:
+        query = query.filter(func.cast(Offender.NationalID, Text).ilike(f"%{national_id.strip()}%"))
 
     if lat and lat.strip() and "Latitude" in case_cols:
         query = query.filter(Case.Latitude.ilike(f"%{lat.strip()}%"))
@@ -377,14 +450,15 @@ def build_filtered_cases_query(
             addr_filters.append(Location.FullAddress.ilike(addr_filter))
         if "StreetName" in loc_cols:
             addr_filters.append(Location.StreetName.ilike(addr_filter))
+        if "Landmark" in loc_cols:
+            addr_filters.append(Location.Landmark.ilike(addr_filter))
         if "OffenderAddress" in off_cols:
             addr_filters.append(Offender.OffenderAddress.ilike(addr_filter))
         if addr_filters:
             query = query.filter(or_(*addr_filters))
 
     effective_vtype = (v_type or vtype or "").strip()
-    if effective_vtype and "CaseID" in vtype_cols and "ViolationTypeName" in vtype_cols:
-        query = query.outerjoin(ViolationType, Case.CaseID == ViolationType.CaseID)
+    if effective_vtype and "ViolationTypeName" in vtype_cols:
         query = query.filter(ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"))
 
     if q and q.strip():
@@ -397,22 +471,32 @@ def build_filtered_cases_query(
             filters.append(Case.CaseNumber.ilike(search_filter))
         if "DecisionNumber" in case_cols:
             filters.append(Case.DecisionNumber.ilike(search_filter))
+        if "StopNumber" in case_cols:
+            filters.append(Case.StopNumber.ilike(search_filter))
+        if "AdminNumber" in case_cols:
+            filters.append(Case.AdminNumber.ilike(search_filter))
+        if "Notes" in case_cols:
+            filters.append(Case.Notes.ilike(search_filter))
         if "Latitude" in case_cols:
             filters.append(Case.Latitude.ilike(search_filter))
         if "Longitude" in case_cols:
             filters.append(Case.Longitude.ilike(search_filter))
-        if "NationalID" in case_cols:
-            filters.append(Case.NationalID.ilike(search_filter))
         if "OffenderName" in off_cols:
             filters.append(Offender.OffenderName.ilike(search_filter))
         if "NationalID" in off_cols:
-            filters.append(Offender.NationalID.ilike(search_filter))
+            filters.append(func.cast(Offender.NationalID, Text).ilike(search_filter))
+        if "Phone" in off_cols:
+            filters.append(func.cast(Offender.Phone, Text).ilike(search_filter))
         if "FullAddress" in loc_cols:
             filters.append(Location.FullAddress.ilike(search_filter))
         if "StreetName" in loc_cols:
             filters.append(Location.StreetName.ilike(search_filter))
         if "DistrictName" in loc_cols:
             filters.append(Location.DistrictName.ilike(search_filter))
+        if "ViolationTypeName" in vtype_cols:
+            filters.append(ViolationType.ViolationTypeName.ilike(search_filter))
+        if "ReconciliationNumber" in recon_cols:
+            filters.append(Reconciliation.ReconciliationNumber.ilike(search_filter))
         if filters:
             query = query.filter(or_(*filters))
 
@@ -430,9 +514,15 @@ def build_filtered_cases_query(
         query = query.filter(Location.DistrictName.ilike(f"%{district.strip()}%"))
 
     if year is not None and str(year).strip() != "" and "year" in case_cols:
-        query = query.filter(Case.year == str(year).strip())
+        yr_int = _safe_int_or_none(year)
+        if yr_int is not None:
+            query = query.filter(Case.year == yr_int)
+        else:
+            query = query.filter(func.cast(Case.year, Text) == str(year).strip())
 
     return query.order_by(Case.CaseID.desc())
+
+
 class LoginPayload(BaseModel):
     username: str
     password: str
@@ -492,7 +582,9 @@ class CaseFullPayload(BaseModel):
     ReconNotes: Optional[str] = ""
     ViolationTypeName: Optional[str] = ""
     ViolationDescription: Optional[str] = ""
-    # --- مسارات المصادقة والمستخدمين ---
+
+
+# --- مسارات المصادقة والمستخدمين ---
 @app.post("/api/auth/login")
 def api_login(payload: LoginPayload, db: Session = Depends(get_db)):
     clean_username = (payload.username or "").strip()
@@ -528,12 +620,27 @@ def api_login(payload: LoginPayload, db: Session = Depends(get_db)):
         "role": user.Role
     }
 
+
 @app.get("/api/admin/users")
 def get_all_users(user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") != "Admin":
         raise HTTPException(status_code=403, detail="غير مسموح")
-    users = db.query(User).all()
-    return {"status": "success", "data": [{"UserID": u.UserID, "Username": u.Username, "FullName": u.FullName or "", "Role": u.Role, "IsActive": u.IsActive, "CreatedAt": u.CreatedAt or ""} for u in users]}
+    users = db.query(User).order_by(User.UserID.asc()).all()
+    return {
+        "status": "success",
+        "data": [
+            {
+                "UserID": u.UserID,
+                "Username": u.Username,
+                "FullName": u.FullName or "",
+                "Role": u.Role,
+                "IsActive": u.IsActive,
+                "CreatedAt": u.CreatedAt or ""
+            }
+            for u in users
+        ]
+    }
+
 
 @app.post("/api/admin/users")
 def create_user(payload: UserPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
@@ -559,6 +666,7 @@ def create_user(payload: UserPayload, user_data: dict = Depends(get_current_user
     log_audit(db, user_data.get("sub"), "INSERT", "tbl_users", f"إنشاء مستخدم: {clean_uname}")
     return {"status": "success", "message": "تم إنشاء المستخدم بنجاح"}
 
+
 @app.put("/api/admin/users/{user_id}")
 def update_user(user_id: int, payload: UserPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") != "Admin":
@@ -575,6 +683,7 @@ def update_user(user_id: int, payload: UserPayload, user_data: dict = Depends(ge
     log_audit(db, user_data.get("sub"), "UPDATE", "tbl_users", f"تعديل المستخدم ID: {user_id}")
     return {"status": "success", "message": "تم التعديل بنجاح"}
 
+
 @app.delete("/api/admin/users/{user_id}")
 def delete_user(user_id: int, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") != "Admin":
@@ -587,19 +696,35 @@ def delete_user(user_id: int, user_data: dict = Depends(get_current_user_payload
         log_audit(db, user_data.get("sub"), "DELETE", "tbl_users", f"حذف المستخدم: {uname}")
     return {"status": "success", "message": "تم الحذف بنجاح"}
 
+
 @app.get("/api/users/stats")
 def get_user_activity_stats(user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") != "Admin":
         raise HTTPException(status_code=403, detail="غير مسموح")
-    user_records_count = db.query(AuditLog.Username, func.count(AuditLog.LogID)).filter(AuditLog.ActionType == "INSERT", AuditLog.TargetTable == "tbl_cases").group_by(AuditLog.Username).all()
+    user_records_count = (
+        db.query(AuditLog.Username, func.count(AuditLog.LogID))
+        .filter(AuditLog.ActionType == "INSERT", AuditLog.TargetTable == "tbl_cases")
+        .group_by(AuditLog.Username)
+        .all()
+    )
     records_summary = {uname: cnt for uname, cnt in user_records_count if uname}
-    activity_counts = db.query(AuditLog.Username, AuditLog.ActionType, func.count(AuditLog.LogID)).group_by(AuditLog.Username, AuditLog.ActionType).all()
+    activity_counts = (
+        db.query(AuditLog.Username, AuditLog.ActionType, func.count(AuditLog.LogID))
+        .group_by(AuditLog.Username, AuditLog.ActionType)
+        .all()
+    )
     users_summary = {}
     for uname, action, cnt in activity_counts:
         if not uname:
             continue
         if uname not in users_summary:
-            users_summary[uname] = {"INSERT": 0, "UPDATE": 0, "DELETE": 0, "LOGIN": 0, "TOTAL_ADDED_RECORDS": records_summary.get(uname, 0)}
+            users_summary[uname] = {
+                "INSERT": 0,
+                "UPDATE": 0,
+                "DELETE": 0,
+                "LOGIN": 0,
+                "TOTAL_ADDED_RECORDS": records_summary.get(uname, 0)
+            }
         if action in users_summary[uname]:
             users_summary[uname][action] = cnt
     logs = db.query(AuditLog).order_by(AuditLog.LogID.desc()).limit(100).all()
@@ -607,19 +732,39 @@ def get_user_activity_stats(user_data: dict = Depends(get_current_user_payload),
         "status": "success",
         "summary": users_summary,
         "records_summary": records_summary,
-        "logs": [{"LogID": l.LogID, "Username": l.Username, "ActionType": l.ActionType, "TargetTable": l.TargetTable, "Details": l.Details, "Timestamp": l.Timestamp} for l in logs]
+        "logs": [
+            {
+                "LogID": l.LogID,
+                "Username": l.Username,
+                "ActionType": l.ActionType,
+                "TargetTable": l.TargetTable,
+                "Details": l.Details,
+                "Timestamp": l.Timestamp
+            }
+            for l in logs
+        ]
     }
+
 
 @app.get("/api/next-serial")
 def get_next_serial(user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     max_serial = db.query(func.max(Case.SerialNo)).scalar() or 0
     return {"next_serial": int(max_serial) + 1}
 
+
 @app.get("/api/stats")
 def get_stats(user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     total_cases = db.query(func.count(Case.CaseID)).scalar() or 0
-    variable_coded_count = db.query(func.count(Case.CaseID)).filter(Case.VariableCode.isnot(None), Case.VariableCode != "", Case.VariableCode != "-").scalar() or 0
-    status_counts = db.query(ExecutionStatus.ExecutionStatusName, func.count(ExecutionStatus.CaseID)).group_by(ExecutionStatus.ExecutionStatusName).all()
+    variable_coded_count = (
+        db.query(func.count(Case.CaseID))
+        .filter(Case.VariableCode.isnot(None), Case.VariableCode != "", Case.VariableCode != "-")
+        .scalar() or 0
+    )
+    status_counts = (
+        db.query(ExecutionStatus.ExecutionStatusName, func.count(ExecutionStatus.CaseID))
+        .group_by(ExecutionStatus.ExecutionStatusName)
+        .all()
+    )
     districts = [d[0] for d in db.query(Location.DistrictName).distinct().all() if d[0]]
     violation_types = [v[0] for v in db.query(ViolationType.ViolationTypeName).distinct().all() if v[0]]
     return {
@@ -631,7 +776,9 @@ def get_stats(user_data: dict = Depends(get_current_user_payload), db: Session =
         "violation_types": violation_types
     }
 
-BACKUP_DIR = os.getenv("BACKUP_DIR", os.path.join(BASE_DIR, "backups"))
+
+BACKUP_DIR = os.getenv("BACKUP_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups"))
+
 
 @app.post("/api/admin/backup")
 def create_backup(user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
@@ -644,9 +791,112 @@ def create_backup(user_data: dict = Depends(get_current_user_payload), db: Sessi
         backup_path = os.path.join(BACKUP_DIR, backup_filename)
         backup_data = {
             "timestamp": timestamp,
-            "cases": [{"CaseID": c.CaseID, "SerialNo": c.SerialNo, "VariableCode": c.VariableCode, "CaseNumber": c.CaseNumber, "year": c.year, "DecisionNumber": c.DecisionNumber} for c in db.query(Case).all()],
-            "offenders": [{"OffenderID": o.OffenderID, "CaseID": o.CaseID, "OffenderName": o.OffenderName, "NationalID": o.NationalID} for o in db.query(Offender).all()],
-            "users": [{"UserID": u.UserID, "Username": u.Username, "Role": u.Role} for u in db.query(User).all()]
+            "cases": [
+                {
+                    "CaseID": c.CaseID,
+                    "SerialNo": c.SerialNo,
+                    "VariableCode": c.VariableCode,
+                    "VariableDate": c.VariableDate,
+                    "CaseNumber": c.CaseNumber,
+                    "CaseDate": c.CaseDate,
+                    "year": c.year,
+                    "StopNumber": c.StopNumber,
+                    "AdminNumber": c.AdminNumber,
+                    "DecisionNumber": c.DecisionNumber,
+                    "DecisionDate": c.DecisionDate,
+                    "AreaSize": c.AreaSize,
+                    "Notes": c.Notes,
+                    "Latitude": c.Latitude,
+                    "Longitude": c.Longitude
+                }
+                for c in db.query(Case).all()
+            ],
+            "offenders": [
+                {
+                    "OffenderID": o.OffenderID,
+                    "CaseID": o.CaseID,
+                    "OffenderName": o.OffenderName,
+                    "NationalID": o.NationalID,
+                    "OffenderAddress": o.OffenderAddress,
+                    "Phone": o.Phone,
+                    "Notes": o.Notes
+                }
+                for o in db.query(Offender).all()
+            ],
+            "locations": [
+                {
+                    "LocationID": l.LocationID,
+                    "CaseID": l.CaseID,
+                    "StreetName": l.StreetName,
+                    "DistrictName": l.DistrictName,
+                    "FullAddress": l.FullAddress,
+                    "Landmark": l.Landmark
+                }
+                for l in db.query(Location).all()
+            ],
+            "execution_status": [
+                {
+                    "ExecutionStatusID": ex.ExecutionStatusID,
+                    "CaseID": ex.CaseID,
+                    "ExecutionStatusName": ex.ExecutionStatusName,
+                    "procedure": ex.procedure,
+                    "ExecutionDate": ex.ExecutionDate,
+                    "ExecutionLevel": ex.ExecutionLevel,
+                    "Notes": ex.Notes,
+                    "IsClosed": ex.IsClosed
+                }
+                for ex in db.query(ExecutionStatus).all()
+            ],
+            "judgements": [
+                {
+                    "JudgementID": j.JudgementID,
+                    "CaseID": j.CaseID,
+                    "HasAppeal": j.HasAppeal,
+                    "CourtDecision": j.CourtDecision,
+                    "CourtDecisionDate": j.CourtDecisionDate,
+                    "DeputyGovernorDecision": j.DeputyGovernorDecision,
+                    "DateDeputyGovernorDecision": j.DateDeputyGovernorDecision,
+                    "FinalJudgement": j.FinalJudgement,
+                    "FinalJudgementDate": j.FinalJudgementDate,
+                    "TheFine": j.TheFine,
+                    "NonExecutionNumber": j.NonExecutionNumber,
+                    "DepartmentIssueDate": j.DepartmentIssueDate,
+                    "FelonyNumber": j.FelonyNumber,
+                    "Notes": j.Notes
+                }
+                for j in db.query(Judgement).all()
+            ],
+            "reconciliation": [
+                {
+                    "ReconciliationID": r.ReconciliationID,
+                    "CaseID": r.CaseID,
+                    "ReconciliationNumber": r.ReconciliationNumber,
+                    "ReconciliationDate": r.ReconciliationDate,
+                    "FineAmount": r.FineAmount,
+                    "Notes": r.Notes
+                }
+                for r in db.query(Reconciliation).all()
+            ],
+            "violation_types": [
+                {
+                    "ViolationTypeID": vt.ViolationTypeID,
+                    "CaseID": vt.CaseID,
+                    "ViolationTypeName": vt.ViolationTypeName,
+                    "ViolationDescription": vt.ViolationDescription
+                }
+                for vt in db.query(ViolationType).all()
+            ],
+            "users": [
+                {
+                    "UserID": u.UserID,
+                    "Username": u.Username,
+                    "FullName": u.FullName,
+                    "Role": u.Role,
+                    "IsActive": u.IsActive,
+                    "CreatedAt": u.CreatedAt
+                }
+                for u in db.query(User).all()
+            ]
         }
         with open(backup_path, "w", encoding="utf-8") as f:
             json.dump(backup_data, f, ensure_ascii=False, indent=4)
@@ -655,13 +905,14 @@ def create_backup(user_data: dict = Depends(get_current_user_payload), db: Sessi
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.get("/api/admin/backups")
 def list_backups(user_data: dict = Depends(get_current_user_payload)):
     if user_data.get("role") != "Admin":
         raise HTTPException(status_code=403, detail="غير مسموح")
     files = []
     if os.path.exists(BACKUP_DIR):
-        for f in os.listdir(BACKUP_DIR):
+        for f in sorted(os.listdir(BACKUP_DIR), reverse=True):
             f_path = os.path.join(BACKUP_DIR, f)
             if os.path.isfile(f_path):
                 files.append({
@@ -671,55 +922,22 @@ def list_backups(user_data: dict = Depends(get_current_user_payload)):
                 })
     return {"status": "success", "backups": files}
 
+
 @app.get("/api/admin/backup/download/{filename}")
-def download_backup(filename: str, token: Optional[str] = Query(None), db: Session = Depends(get_db)):
+def download_backup(filename: str, token: Optional[str] = Query(None)):
     user_payload = None
     if token:
         user_payload = decode_access_token(token)
     if not user_payload or user_payload.get("role") != "Admin":
         raise HTTPException(status_code=403, detail="غير مسموح")
     safe_name = os.path.basename(filename)
-    file_path = os.path.join(BACKUP_DIR, safe_name)
-    if os.path.exists(file_path):
+    file_path = os.path.abspath(os.path.join(BACKUP_DIR, safe_name))
+    base_abs = os.path.abspath(BACKUP_DIR)
+    if not file_path.startswith(base_abs):
+        raise HTTPException(status_code=403, detail="مسار غير مسموح")
+    if os.path.exists(file_path) and os.path.isfile(file_path):
         return FileResponse(file_path, filename=safe_name, media_type='application/json')
     raise HTTPException(status_code=404, detail="الملف غير موجود")
-
-def _safe_text(val, default=""):
-    if val is None:
-        return default
-    s = str(val).strip()
-    return default if s.lower() in ("", "none", "nan") else s
-
-
-def _safe_int_or_none(val):
-    if val is None or val == "":
-        return None
-    try:
-        if isinstance(val, float) and math.isnan(val):
-            return None
-        return int(float(str(val).strip()))
-    except Exception:
-        return None
-
-
-def _safe_float_or_none(val):
-    if val is None or val == "":
-        return None
-    try:
-        f = float(str(val).strip())
-        return None if math.isnan(f) else f
-    except Exception:
-        return None
-
-
-def _has_attr(obj, attr_name):
-    return obj is not None and hasattr(obj, attr_name)
-
-
-def _get_attr(obj, attr_name, default=None):
-    if obj is None or not hasattr(obj, attr_name):
-        return default
-    return getattr(obj, attr_name)
 
 
 @app.get("/api/cases/search")
@@ -778,28 +996,20 @@ def search_cases(
             if not r_case:
                 continue
 
-            raw_nat_id = _get_attr(r_off, "NationalID") or _get_attr(r_case, "NationalID")
-            nat_id_str = _safe_text(raw_nat_id, "")
-            if nat_id_str.endswith(".0"):
-                nat_id_str = nat_id_str[:-2]
-
-            raw_phone = _get_attr(r_off, "Phone")
-            phone_str = _safe_text(raw_phone, "")
-            if phone_str.endswith(".0"):
-                phone_str = phone_str[:-2]
-
+            nat_id_str = _clean_numeric_text(_get_attr(r_off, "NationalID"))
+            phone_str = _clean_numeric_text(_get_attr(r_off, "Phone"))
             exec_status_val = _get_attr(r_exec, "ExecutionStatusName") or _get_attr(r_exec, "procedure") or "تنفيذ جزئي"
 
             data.append({
                 "CaseID": _get_attr(r_case, "CaseID"),
-                "SerialNo": _safe_text(_get_attr(r_case, "SerialNo"), ""),
+                "SerialNo": _clean_numeric_text(_get_attr(r_case, "SerialNo")),
                 "VariableCode": _safe_text(_get_attr(r_case, "VariableCode"), "-"),
                 "VariableDate": _safe_text(_get_attr(r_case, "VariableDate"), ""),
                 "CaseNumber": _safe_text(_get_attr(r_case, "CaseNumber"), "-"),
                 "CaseDate": _safe_text(_get_attr(r_case, "CaseDate"), ""),
                 "DecisionNumber": _safe_text(_get_attr(r_case, "DecisionNumber"), "-"),
                 "DecisionDate": _safe_text(_get_attr(r_case, "DecisionDate"), ""),
-                "year": _safe_text(_get_attr(r_case, "year"), ""),
+                "year": _clean_numeric_text(_get_attr(r_case, "year")),
                 "StopNumber": _safe_text(_get_attr(r_case, "StopNumber"), ""),
                 "AdminNumber": _safe_text(_get_attr(r_case, "AdminNumber"), ""),
                 "AreaSize": _safe_float_or_none(_get_attr(r_case, "AreaSize")) or 0.0,
@@ -821,19 +1031,19 @@ def search_cases(
                 "ExecNotes": _safe_text(_get_attr(r_exec, "Notes"), ""),
                 "HasAppeal": bool(_get_attr(r_judg, "HasAppeal", False)),
                 "CourtDecision": _safe_text(_get_attr(r_judg, "CourtDecision"), ""),
-                "CourtDecisionDate": _get_attr(r_judg, "CourtDecisionDate"),
-                "DeputyGovernorDecision": _get_attr(r_judg, "DeputyGovernorDecision"),
-                "DateDeputyGovernorDecision": _get_attr(r_judg, "DateDeputyGovernorDecision"),
-                "FinalJudgement": _get_attr(r_judg, "FinalJudgement"),
-                "FinalJudgementDate": _get_attr(r_judg, "FinalJudgementDate"),
-                "TheFine": _get_attr(r_judg, "TheFine"),
-                "NonExecutionNumber": _get_attr(r_judg, "NonExecutionNumber"),
-                "DepartmentIssueDate": _get_attr(r_judg, "DepartmentIssueDate"),
-                "FelonyNumber": _get_attr(r_judg, "FelonyNumber"),
+                "CourtDecisionDate": _safe_text(_get_attr(r_judg, "CourtDecisionDate"), ""),
+                "DeputyGovernorDecision": _safe_text(_get_attr(r_judg, "DeputyGovernorDecision"), ""),
+                "DateDeputyGovernorDecision": _safe_text(_get_attr(r_judg, "DateDeputyGovernorDecision"), ""),
+                "FinalJudgement": _safe_text(_get_attr(r_judg, "FinalJudgement"), ""),
+                "FinalJudgementDate": _safe_text(_get_attr(r_judg, "FinalJudgementDate"), ""),
+                "TheFine": _safe_text(_get_attr(r_judg, "TheFine"), ""),
+                "NonExecutionNumber": _safe_text(_get_attr(r_judg, "NonExecutionNumber"), ""),
+                "DepartmentIssueDate": _safe_text(_get_attr(r_judg, "DepartmentIssueDate"), ""),
+                "FelonyNumber": _safe_text(_get_attr(r_judg, "FelonyNumber"), ""),
                 "JudgementNotes": _safe_text(_get_attr(r_judg, "Notes"), ""),
                 "ReconciliationNumber": _safe_text(_get_attr(r_recon, "ReconciliationNumber"), ""),
                 "ReconciliationDate": _safe_text(_get_attr(r_recon, "ReconciliationDate"), ""),
-                "FineAmount": _get_attr(r_recon, "FineAmount"),
+                "FineAmount": _safe_text(_get_attr(r_recon, "FineAmount"), ""),
                 "ReconNotes": _safe_text(_get_attr(r_recon, "Notes"), ""),
                 "ViolationTypeName": _safe_text(_get_attr(r_vtype, "ViolationTypeName"), ""),
                 "ViolationDescription": _safe_text(_get_attr(r_vtype, "ViolationDescription"), ""),
@@ -858,156 +1068,92 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
         raise HTTPException(status_code=403, detail="غير مسموح")
     try:
         case_num_clean = _safe_text(payload.CaseNumber, "")
-        year_clean = _safe_text(payload.year, "")
+        year_int = _safe_int_or_none(payload.year)
         if case_num_clean and case_num_clean != "-":
             q_dup = db.query(Case).filter(Case.CaseNumber == case_num_clean)
-            if year_clean and _has_attr(Case, "year"):
-                q_dup = q_dup.filter(Case.year == year_clean)
+            if year_int is not None:
+                q_dup = q_dup.filter(Case.year == year_int)
             if q_dup.first():
                 return {"status": "error", "message": f"عذراً، رقم المحضر ({case_num_clean}) لنفس السنة مسجل مسبقاً ولا يمكن تكراره لنفس السنة!"}
 
-        offender_id_val = None
-        if _has_attr(Case, "OffenderID"):
-            off_kwargs = {}
-            if _has_attr(Offender, "OffenderName"):
-                off_kwargs["OffenderName"] = _safe_text(payload.OffenderName, None)
-            if _has_attr(Offender, "NationalID"):
-                nat_s = _safe_text(payload.OffenderNationalID, None)
-                off_kwargs["NationalID"] = nat_s
-            if _has_attr(Offender, "OffenderAddress"):
-                off_kwargs["OffenderAddress"] = _safe_text(payload.OffenderAddress, None)
-            if _has_attr(Offender, "Phone"):
-                off_kwargs["Phone"] = _safe_text(payload.Phone, None)
-            if _has_attr(Offender, "Notes"):
-                off_kwargs["Notes"] = _safe_text(payload.OffenderNotes, None)
-            new_off = Offender(**off_kwargs)
-            db.add(new_off)
-            db.flush()
-            offender_id_val = new_off.OffenderID
-
-        location_id_val = None
-        if _has_attr(Case, "LocationID"):
-            loc_kwargs = {}
-            if _has_attr(Location, "StreetName"):
-                loc_kwargs["StreetName"] = _safe_text(payload.StreetName, None)
-            if _has_attr(Location, "DistrictName"):
-                loc_kwargs["DistrictName"] = _safe_text(payload.DistrictName, None)
-            if _has_attr(Location, "FullAddress"):
-                loc_kwargs["FullAddress"] = _safe_text(payload.FullAddress, None)
-            if _has_attr(Location, "Landmark"):
-                loc_kwargs["Landmark"] = _safe_text(payload.Landmark, None)
-            new_loc = Location(**loc_kwargs)
-            db.add(new_loc)
-            db.flush()
-            location_id_val = new_loc.LocationID
-
-        case_kwargs = {}
-        if _has_attr(Case, "SerialNo"):
-            case_kwargs["SerialNo"] = _safe_int_or_none(payload.SerialNo)
-        if _has_attr(Case, "VariableCode"):
-            case_kwargs["VariableCode"] = _safe_text(payload.VariableCode, None)
-        if _has_attr(Case, "VariableDate"):
-            case_kwargs["VariableDate"] = _safe_text(payload.VariableDate, None)
-        if _has_attr(Case, "CaseNumber"):
-            case_kwargs["CaseNumber"] = case_num_clean or None
-        if _has_attr(Case, "CaseDate"):
-            case_kwargs["CaseDate"] = _safe_text(payload.CaseDate, None)
-        if _has_attr(Case, "NationalID"):
-            case_kwargs["NationalID"] = _safe_text(payload.OffenderNationalID, None)
-        if _has_attr(Case, "year"):
-            case_kwargs["year"] = year_clean or None
-        if _has_attr(Case, "StopNumber"):
-            case_kwargs["StopNumber"] = _safe_text(payload.StopNumber, None)
-        if _has_attr(Case, "AdminNumber"):
-            case_kwargs["AdminNumber"] = _safe_text(payload.AdminNumber, None)
-        if _has_attr(Case, "DecisionNumber"):
-            case_kwargs["DecisionNumber"] = _safe_text(payload.DecisionNumber, None)
-        if _has_attr(Case, "DecisionDate"):
-            case_kwargs["DecisionDate"] = _safe_text(payload.DecisionDate, None)
-        if _has_attr(Case, "AreaSize"):
-            case_kwargs["AreaSize"] = _safe_float_or_none(payload.AreaSize)
-        if _has_attr(Case, "Notes"):
-            case_kwargs["Notes"] = _safe_text(payload.Notes, None)
-        if _has_attr(Case, "Latitude"):
-            case_kwargs["Latitude"] = _safe_text(payload.Latitude, None)
-        if _has_attr(Case, "Longitude"):
-            case_kwargs["Longitude"] = _safe_text(payload.Longitude, None)
-        if _has_attr(Case, "OffenderID"):
-            case_kwargs["OffenderID"] = offender_id_val
-        if _has_attr(Case, "LocationID"):
-            case_kwargs["LocationID"] = location_id_val
-
-        new_case = Case(**case_kwargs)
+        new_case = Case(
+            SerialNo=_safe_int_or_none(payload.SerialNo),
+            VariableCode=_safe_text(payload.VariableCode, None),
+            VariableDate=_safe_text(payload.VariableDate, None),
+            CaseNumber=case_num_clean or None,
+            CaseDate=_safe_text(payload.CaseDate, None),
+            year=year_int,
+            StopNumber=_safe_text(payload.StopNumber, None),
+            AdminNumber=_safe_text(payload.AdminNumber, None),
+            DecisionNumber=_safe_text(payload.DecisionNumber, None),
+            DecisionDate=_safe_text(payload.DecisionDate, None),
+            AreaSize=_safe_text(payload.AreaSize, None),
+            Notes=_safe_text(payload.Notes, None),
+            Latitude=_safe_text(payload.Latitude, None),
+            Longitude=_safe_text(payload.Longitude, None),
+        )
         db.add(new_case)
         db.flush()
         cid = new_case.CaseID
 
-        if not _has_attr(Case, "OffenderID") and _has_attr(Offender, "CaseID"):
-            db.add(Offender(
-                CaseID=cid,
-                OffenderName=_safe_text(payload.OffenderName, None),
-                NationalID=_safe_text(payload.OffenderNationalID, None),
-                OffenderAddress=_safe_text(payload.OffenderAddress, None) if _has_attr(Offender, "OffenderAddress") else None,
-                Phone=_safe_text(payload.Phone, None) if _has_attr(Offender, "Phone") else None,
-                Notes=_safe_text(payload.OffenderNotes, None) if _has_attr(Offender, "Notes") else None,
-            ))
+        db.add(Offender(
+            CaseID=cid,
+            OffenderName=_safe_text(payload.OffenderName, None),
+            NationalID=_safe_text(payload.OffenderNationalID, None),
+            OffenderAddress=_safe_text(payload.OffenderAddress, None),
+            Phone=_safe_text(payload.Phone, None),
+            Notes=_safe_text(payload.OffenderNotes, None),
+        ))
 
-        if not _has_attr(Case, "LocationID") and _has_attr(Location, "CaseID"):
-            db.add(Location(
-                CaseID=cid,
-                StreetName=_safe_text(payload.StreetName, None),
-                DistrictName=_safe_text(payload.DistrictName, None),
-                FullAddress=_safe_text(payload.FullAddress, None) if _has_attr(Location, "FullAddress") else None,
-                Landmark=_safe_text(payload.Landmark, None) if _has_attr(Location, "Landmark") else None,
-            ))
+        db.add(Location(
+            CaseID=cid,
+            StreetName=_safe_text(payload.StreetName, None),
+            DistrictName=_safe_text(payload.DistrictName, None),
+            FullAddress=_safe_text(payload.FullAddress, None),
+            Landmark=_safe_text(payload.Landmark, None),
+        ))
 
-        exec_kwargs = {"CaseID": cid}
-        if _has_attr(ExecutionStatus, "ExecutionStatusName"):
-            exec_kwargs["ExecutionStatusName"] = _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-        if _has_attr(ExecutionStatus, "procedure"):
-            exec_kwargs["procedure"] = _safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-        if _has_attr(ExecutionStatus, "ExecutionLevel"):
-            exec_kwargs["ExecutionLevel"] = _safe_text(payload.ExecutionLevel, None)
-        if _has_attr(ExecutionStatus, "Notes"):
-            exec_kwargs["Notes"] = _safe_text(payload.ExecNotes, None)
-        db.add(ExecutionStatus(**exec_kwargs))
+        db.add(ExecutionStatus(
+            CaseID=cid,
+            ExecutionStatusName=_safe_text(payload.ExecutionStatusName, "تنفيذ جزئي"),
+            procedure=_safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي"),
+            ExecutionLevel=_safe_text(payload.ExecutionLevel, None),
+            Notes=_safe_text(payload.ExecNotes, None),
+        ))
 
-        if "Judgement" in globals() and _has_attr(Judgement, "CaseID"):
-            db.add(Judgement(
-                CaseID=cid,
-                HasAppeal=payload.HasAppeal,
-                CourtDecision=_safe_text(payload.CourtDecision, None),
-                CourtDecisionDate=payload.CourtDecisionDate,
-                DeputyGovernorDecision=payload.DeputyGovernorDecision,
-                DateDeputyGovernorDecision=payload.DateDeputyGovernorDecision,
-                FinalJudgement=payload.FinalJudgement,
-                FinalJudgementDate=payload.FinalJudgementDate,
-                TheFine=payload.TheFine,
-                NonExecutionNumber=payload.NonExecutionNumber,
-                DepartmentIssueDate=payload.DepartmentIssueDate,
-                FelonyNumber=payload.FelonyNumber,
-                Notes=_safe_text(payload.JudgementNotes, None),
-            ))
+        db.add(Judgement(
+            CaseID=cid,
+            HasAppeal=bool(payload.HasAppeal),
+            CourtDecision=_safe_text(payload.CourtDecision, None),
+            CourtDecisionDate=_safe_text(payload.CourtDecisionDate, None),
+            DeputyGovernorDecision=_safe_text(payload.DeputyGovernorDecision, None),
+            DateDeputyGovernorDecision=_safe_text(payload.DateDeputyGovernorDecision, None),
+            FinalJudgement=_safe_text(payload.FinalJudgement, None),
+            FinalJudgementDate=_safe_text(payload.FinalJudgementDate, None),
+            TheFine=_safe_text(payload.TheFine, None),
+            NonExecutionNumber=_safe_text(payload.NonExecutionNumber, None),
+            DepartmentIssueDate=_safe_text(payload.DepartmentIssueDate, None),
+            FelonyNumber=_safe_text(payload.FelonyNumber, None),
+            Notes=_safe_text(payload.JudgementNotes, None),
+        ))
 
-        if "Reconciliation" in globals() and _has_attr(Reconciliation, "CaseID"):
-            db.add(Reconciliation(
-                CaseID=cid,
-                ReconciliationNumber=_safe_text(payload.ReconciliationNumber, None),
-                ReconciliationDate=_safe_text(payload.ReconciliationDate, None),
-                FineAmount=payload.FineAmount,
-                Notes=_safe_text(payload.ReconNotes, None),
-            ))
+        db.add(Reconciliation(
+            CaseID=cid,
+            ReconciliationNumber=_safe_text(payload.ReconciliationNumber, None),
+            ReconciliationDate=_safe_text(payload.ReconciliationDate, None),
+            FineAmount=_safe_text(payload.FineAmount, None),
+            Notes=_safe_text(payload.ReconNotes, None),
+        ))
 
-        if "ViolationType" in globals() and _has_attr(ViolationType, "CaseID"):
-            db.add(ViolationType(
-                CaseID=cid,
-                ViolationTypeName=_safe_text(payload.ViolationTypeName, None),
-                ViolationDescription=_safe_text(payload.ViolationDescription, None),
-            ))
+        db.add(ViolationType(
+            CaseID=cid,
+            ViolationTypeName=_safe_text(payload.ViolationTypeName, None),
+            ViolationDescription=_safe_text(payload.ViolationDescription, None),
+        ))
 
         db.commit()
         log_audit(db, user_data.get("sub"), "INSERT", "tbl_cases", f"إضافة محضر جديد ID: {cid}")
-        return {"status": "success", "message": "تم إضافة المحضر بنجاح"}
+        return {"status": "success", "message": "تم إضافة المحضر بنجاح", "CaseID": cid}
     except Exception as e:
         db.rollback()
         return {"status": "error", "message": str(e)}
@@ -1022,182 +1168,131 @@ def update_case(case_id: int, payload: CaseFullPayload, user_data: dict = Depend
         if not c:
             raise HTTPException(status_code=404, detail="غير موجود")
 
-        if _has_attr(Case, "SerialNo"):
-            c.SerialNo = _safe_int_or_none(payload.SerialNo)
-        if _has_attr(Case, "VariableCode"):
-            c.VariableCode = _safe_text(payload.VariableCode, None)
-        if _has_attr(Case, "VariableDate"):
-            c.VariableDate = _safe_text(payload.VariableDate, None)
-        if _has_attr(Case, "CaseNumber"):
-            c.CaseNumber = _safe_text(payload.CaseNumber, None)
-        if _has_attr(Case, "CaseDate"):
-            c.CaseDate = _safe_text(payload.CaseDate, None)
-        if _has_attr(Case, "NationalID"):
-            c.NationalID = _safe_text(payload.OffenderNationalID, None)
-        if _has_attr(Case, "year"):
-            c.year = _safe_text(payload.year, None)
-        if _has_attr(Case, "StopNumber"):
-            c.StopNumber = _safe_text(payload.StopNumber, None)
-        if _has_attr(Case, "AdminNumber"):
-            c.AdminNumber = _safe_text(payload.AdminNumber, None)
-        if _has_attr(Case, "DecisionNumber"):
-            c.DecisionNumber = _safe_text(payload.DecisionNumber, None)
-        if _has_attr(Case, "DecisionDate"):
-            c.DecisionDate = _safe_text(payload.DecisionDate, None)
-        if _has_attr(Case, "AreaSize"):
-            c.AreaSize = _safe_float_or_none(payload.AreaSize)
-        if _has_attr(Case, "Notes"):
-            c.Notes = _safe_text(payload.Notes, None)
-        if _has_attr(Case, "Latitude"):
-            c.Latitude = _safe_text(payload.Latitude, None)
-        if _has_attr(Case, "Longitude"):
-            c.Longitude = _safe_text(payload.Longitude, None)
+        c.SerialNo = _safe_int_or_none(payload.SerialNo)
+        c.VariableCode = _safe_text(payload.VariableCode, None)
+        c.VariableDate = _safe_text(payload.VariableDate, None)
+        c.CaseNumber = _safe_text(payload.CaseNumber, None)
+        c.CaseDate = _safe_text(payload.CaseDate, None)
+        c.year = _safe_int_or_none(payload.year)
+        c.StopNumber = _safe_text(payload.StopNumber, None)
+        c.AdminNumber = _safe_text(payload.AdminNumber, None)
+        c.DecisionNumber = _safe_text(payload.DecisionNumber, None)
+        c.DecisionDate = _safe_text(payload.DecisionDate, None)
+        c.AreaSize = _safe_text(payload.AreaSize, None)
+        c.Notes = _safe_text(payload.Notes, None)
+        c.Latitude = _safe_text(payload.Latitude, None)
+        c.Longitude = _safe_text(payload.Longitude, None)
 
-        off = None
-        if _has_attr(Case, "OffenderID") and getattr(c, "OffenderID", None):
-            off = db.query(Offender).filter(Offender.OffenderID == c.OffenderID).first()
-        elif _has_attr(Offender, "CaseID"):
-            off = db.query(Offender).filter(Offender.CaseID == case_id).first()
-
+        off = db.query(Offender).filter(Offender.CaseID == case_id).first()
         if off:
-            if _has_attr(Offender, "OffenderName"):
-                off.OffenderName = _safe_text(payload.OffenderName, None)
-            if _has_attr(Offender, "NationalID"):
-                off.NationalID = _safe_text(payload.OffenderNationalID, None)
-            if _has_attr(Offender, "OffenderAddress"):
-                off.OffenderAddress = _safe_text(payload.OffenderAddress, None)
-            if _has_attr(Offender, "Phone"):
-                off.Phone = _safe_text(payload.Phone, None)
-            if _has_attr(Offender, "Notes"):
-                off.Notes = _safe_text(payload.OffenderNotes, None)
+            off.OffenderName = _safe_text(payload.OffenderName, None)
+            off.NationalID = _safe_text(payload.OffenderNationalID, None)
+            off.OffenderAddress = _safe_text(payload.OffenderAddress, None)
+            off.Phone = _safe_text(payload.Phone, None)
+            off.Notes = _safe_text(payload.OffenderNotes, None)
         else:
-            off_kwargs = {}
-            if _has_attr(Offender, "CaseID"):
-                off_kwargs["CaseID"] = case_id
-            if _has_attr(Offender, "OffenderName"):
-                off_kwargs["OffenderName"] = _safe_text(payload.OffenderName, None)
-            if _has_attr(Offender, "NationalID"):
-                off_kwargs["NationalID"] = _safe_text(payload.OffenderNationalID, None)
-            if _has_attr(Offender, "OffenderAddress"):
-                off_kwargs["OffenderAddress"] = _safe_text(payload.OffenderAddress, None)
-            if _has_attr(Offender, "Phone"):
-                off_kwargs["Phone"] = _safe_text(payload.Phone, None)
-            if _has_attr(Offender, "Notes"):
-                off_kwargs["Notes"] = _safe_text(payload.OffenderNotes, None)
-            new_off = Offender(**off_kwargs)
-            db.add(new_off)
-            db.flush()
-            if _has_attr(Case, "OffenderID"):
-                c.OffenderID = new_off.OffenderID
+            db.add(Offender(
+                CaseID=case_id,
+                OffenderName=_safe_text(payload.OffenderName, None),
+                NationalID=_safe_text(payload.OffenderNationalID, None),
+                OffenderAddress=_safe_text(payload.OffenderAddress, None),
+                Phone=_safe_text(payload.Phone, None),
+                Notes=_safe_text(payload.OffenderNotes, None),
+            ))
 
-        loc = None
-        if _has_attr(Case, "LocationID") and getattr(c, "LocationID", None):
-            loc = db.query(Location).filter(Location.LocationID == c.LocationID).first()
-        elif _has_attr(Location, "CaseID"):
-            loc = db.query(Location).filter(Location.CaseID == case_id).first()
-
+        loc = db.query(Location).filter(Location.CaseID == case_id).first()
         if loc:
-            if _has_attr(Location, "StreetName"):
-                loc.StreetName = _safe_text(payload.StreetName, None)
-            if _has_attr(Location, "DistrictName"):
-                loc.DistrictName = _safe_text(payload.DistrictName, None)
-            if _has_attr(Location, "FullAddress"):
-                loc.FullAddress = _safe_text(payload.FullAddress, None)
-            if _has_attr(Location, "Landmark"):
-                loc.Landmark = _safe_text(payload.Landmark, None)
+            loc.StreetName = _safe_text(payload.StreetName, None)
+            loc.DistrictName = _safe_text(payload.DistrictName, None)
+            loc.FullAddress = _safe_text(payload.FullAddress, None)
+            loc.Landmark = _safe_text(payload.Landmark, None)
         else:
-            loc_kwargs = {}
-            if _has_attr(Location, "CaseID"):
-                loc_kwargs["CaseID"] = case_id
-            if _has_attr(Location, "StreetName"):
-                loc_kwargs["StreetName"] = _safe_text(payload.StreetName, None)
-            if _has_attr(Location, "DistrictName"):
-                loc_kwargs["DistrictName"] = _safe_text(payload.DistrictName, None)
-            if _has_attr(Location, "FullAddress"):
-                loc_kwargs["FullAddress"] = _safe_text(payload.FullAddress, None)
-            if _has_attr(Location, "Landmark"):
-                loc_kwargs["Landmark"] = _safe_text(payload.Landmark, None)
-            new_loc = Location(**loc_kwargs)
-            db.add(new_loc)
-            db.flush()
-            if _has_attr(Case, "LocationID"):
-                c.LocationID = new_loc.LocationID
+            db.add(Location(
+                CaseID=case_id,
+                StreetName=_safe_text(payload.StreetName, None),
+                DistrictName=_safe_text(payload.DistrictName, None),
+                FullAddress=_safe_text(payload.FullAddress, None),
+                Landmark=_safe_text(payload.Landmark, None),
+            ))
 
         ex = db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).first()
         if ex:
-            if _has_attr(ExecutionStatus, "ExecutionStatusName"):
-                ex.ExecutionStatusName = _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-            if _has_attr(ExecutionStatus, "procedure"):
-                ex.procedure = _safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-            if _has_attr(ExecutionStatus, "ExecutionLevel"):
-                ex.ExecutionLevel = _safe_text(payload.ExecutionLevel, None)
-            if _has_attr(ExecutionStatus, "Notes"):
-                ex.Notes = _safe_text(payload.ExecNotes, None)
+            ex.ExecutionStatusName = _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
+            ex.procedure = _safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
+            ex.ExecutionLevel = _safe_text(payload.ExecutionLevel, None)
+            ex.Notes = _safe_text(payload.ExecNotes, None)
         else:
-            exec_kwargs = {"CaseID": case_id}
-            if _has_attr(ExecutionStatus, "ExecutionStatusName"):
-                exec_kwargs["ExecutionStatusName"] = _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-            if _has_attr(ExecutionStatus, "procedure"):
-                exec_kwargs["procedure"] = _safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي")
-            if _has_attr(ExecutionStatus, "ExecutionLevel"):
-                exec_kwargs["ExecutionLevel"] = _safe_text(payload.ExecutionLevel, None)
-            if _has_attr(ExecutionStatus, "Notes"):
-                exec_kwargs["Notes"] = _safe_text(payload.ExecNotes, None)
-            db.add(ExecutionStatus(**exec_kwargs))
+            db.add(ExecutionStatus(
+                CaseID=case_id,
+                ExecutionStatusName=_safe_text(payload.ExecutionStatusName, "تنفيذ جزئي"),
+                procedure=_safe_text(payload.procedure, None) or _safe_text(payload.ExecutionStatusName, "تنفيذ جزئي"),
+                ExecutionLevel=_safe_text(payload.ExecutionLevel, None),
+                Notes=_safe_text(payload.ExecNotes, None),
+            ))
 
-        if "Judgement" in globals() and _has_attr(Judgement, "CaseID"):
-            jd = db.query(Judgement).filter(Judgement.CaseID == case_id).first()
-            if jd:
-                jd.HasAppeal = payload.HasAppeal
-                jd.CourtDecision = _safe_text(payload.CourtDecision, None)
-                jd.CourtDecisionDate = payload.CourtDecisionDate
-                jd.DeputyGovernorDecision = payload.DeputyGovernorDecision
-                jd.DateDeputyGovernorDecision = payload.DateDeputyGovernorDecision
-                jd.FinalJudgement = payload.FinalJudgement
-                jd.FinalJudgementDate = payload.FinalJudgementDate
-                jd.TheFine = payload.TheFine
-                jd.NonExecutionNumber = payload.NonExecutionNumber
-                jd.DepartmentIssueDate = payload.DepartmentIssueDate
-                jd.FelonyNumber = payload.FelonyNumber
-                jd.Notes = _safe_text(payload.JudgementNotes, None)
-            else:
-                db.add(Judgement(
-                    CaseID=case_id, HasAppeal=payload.HasAppeal, CourtDecision=_safe_text(payload.CourtDecision, None),
-                    CourtDecisionDate=payload.CourtDecisionDate, DeputyGovernorDecision=payload.DeputyGovernorDecision,
-                    DateDeputyGovernorDecision=payload.DateDeputyGovernorDecision, FinalJudgement=payload.FinalJudgement,
-                    FinalJudgementDate=payload.FinalJudgementDate, TheFine=payload.TheFine,
-                    NonExecutionNumber=payload.NonExecutionNumber, DepartmentIssueDate=payload.DepartmentIssueDate,
-                    FelonyNumber=payload.FelonyNumber, Notes=_safe_text(payload.JudgementNotes, None),
-                ))
+        jd = db.query(Judgement).filter(Judgement.CaseID == case_id).first()
+        if jd:
+            jd.HasAppeal = bool(payload.HasAppeal)
+            jd.CourtDecision = _safe_text(payload.CourtDecision, None)
+            jd.CourtDecisionDate = _safe_text(payload.CourtDecisionDate, None)
+            jd.DeputyGovernorDecision = _safe_text(payload.DeputyGovernorDecision, None)
+            jd.DateDeputyGovernorDecision = _safe_text(payload.DateDeputyGovernorDecision, None)
+            jd.FinalJudgement = _safe_text(payload.FinalJudgement, None)
+            jd.FinalJudgementDate = _safe_text(payload.FinalJudgementDate, None)
+            jd.TheFine = _safe_text(payload.TheFine, None)
+            jd.NonExecutionNumber = _safe_text(payload.NonExecutionNumber, None)
+            jd.DepartmentIssueDate = _safe_text(payload.DepartmentIssueDate, None)
+            jd.FelonyNumber = _safe_text(payload.FelonyNumber, None)
+            jd.Notes = _safe_text(payload.JudgementNotes, None)
+        else:
+            db.add(Judgement(
+                CaseID=case_id,
+                HasAppeal=bool(payload.HasAppeal),
+                CourtDecision=_safe_text(payload.CourtDecision, None),
+                CourtDecisionDate=_safe_text(payload.CourtDecisionDate, None),
+                DeputyGovernorDecision=_safe_text(payload.DeputyGovernorDecision, None),
+                DateDeputyGovernorDecision=_safe_text(payload.DateDeputyGovernorDecision, None),
+                FinalJudgement=_safe_text(payload.FinalJudgement, None),
+                FinalJudgementDate=_safe_text(payload.FinalJudgementDate, None),
+                TheFine=_safe_text(payload.TheFine, None),
+                NonExecutionNumber=_safe_text(payload.NonExecutionNumber, None),
+                DepartmentIssueDate=_safe_text(payload.DepartmentIssueDate, None),
+                FelonyNumber=_safe_text(payload.FelonyNumber, None),
+                Notes=_safe_text(payload.JudgementNotes, None),
+            ))
 
-        if "Reconciliation" in globals() and _has_attr(Reconciliation, "CaseID"):
-            rc = db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).first()
-            if rc:
-                rc.ReconciliationNumber = _safe_text(payload.ReconciliationNumber, None)
-                rc.ReconciliationDate = _safe_text(payload.ReconciliationDate, None)
-                rc.FineAmount = payload.FineAmount
-                rc.Notes = _safe_text(payload.ReconNotes, None)
-            else:
-                db.add(Reconciliation(
-                    CaseID=case_id, ReconciliationNumber=_safe_text(payload.ReconciliationNumber, None),
-                    ReconciliationDate=_safe_text(payload.ReconciliationDate, None), FineAmount=payload.FineAmount,
-                    Notes=_safe_text(payload.ReconNotes, None),
-                ))
+        rc = db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).first()
+        if rc:
+            rc.ReconciliationNumber = _safe_text(payload.ReconciliationNumber, None)
+            rc.ReconciliationDate = _safe_text(payload.ReconciliationDate, None)
+            rc.FineAmount = _safe_text(payload.FineAmount, None)
+            rc.Notes = _safe_text(payload.ReconNotes, None)
+        else:
+            db.add(Reconciliation(
+                CaseID=case_id,
+                ReconciliationNumber=_safe_text(payload.ReconciliationNumber, None),
+                ReconciliationDate=_safe_text(payload.ReconciliationDate, None),
+                FineAmount=_safe_text(payload.FineAmount, None),
+                Notes=_safe_text(payload.ReconNotes, None),
+            ))
 
-        if "ViolationType" in globals() and _has_attr(ViolationType, "CaseID"):
-            vt = db.query(ViolationType).filter(ViolationType.CaseID == case_id).first()
-            if vt:
-                vt.ViolationTypeName = _safe_text(payload.ViolationTypeName, None)
-                vt.ViolationDescription = _safe_text(payload.ViolationDescription, None)
-            else:
-                db.add(ViolationType(
-                    CaseID=case_id, ViolationTypeName=_safe_text(payload.ViolationTypeName, None),
-                    ViolationDescription=_safe_text(payload.ViolationDescription, None),
-                ))
+        vt = db.query(ViolationType).filter(ViolationType.CaseID == case_id).first()
+        if vt:
+            vt.ViolationTypeName = _safe_text(payload.ViolationTypeName, None)
+            vt.ViolationDescription = _safe_text(payload.ViolationDescription, None)
+        else:
+            db.add(ViolationType(
+                CaseID=case_id,
+                ViolationTypeName=_safe_text(payload.ViolationTypeName, None),
+                ViolationDescription=_safe_text(payload.ViolationDescription, None),
+            ))
 
         db.commit()
         log_audit(db, user_data.get("sub"), "UPDATE", "tbl_cases", f"تعديل المحضر ID: {case_id}")
         return {"status": "success", "message": "تم تعديل بيانات المحضر بنجاح"}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         return {"status": "error", "message": str(e)}
@@ -1208,45 +1303,14 @@ def delete_case(case_id: int, user_data: dict = Depends(get_current_user_payload
     if user_data.get("role") not in ["Admin", "Supervisor"]:
         raise HTTPException(status_code=403, detail="غير مسموح")
     try:
-        if _has_attr(ExecutionStatus, "CaseID"):
-            db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).delete()
-        if "Judgement" in globals() and _has_attr(Judgement, "CaseID"):
-            db.query(Judgement).filter(Judgement.CaseID == case_id).delete()
-        if "Reconciliation" in globals() and _has_attr(Reconciliation, "CaseID"):
-            db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).delete()
-        if "ViolationType" in globals() and _has_attr(ViolationType, "CaseID"):
-            db.query(ViolationType).filter(ViolationType.CaseID == case_id).delete()
-        if _has_attr(Archive, "CaseID"):
-            db.query(Archive).filter(Archive.CaseID == case_id).delete()
-        if _has_attr(Offender, "CaseID"):
-            db.query(Offender).filter(Offender.CaseID == case_id).delete()
-        if _has_attr(Location, "CaseID"):
-            db.query(Location).filter(Location.CaseID == case_id).delete()
-
-        db.query(Case).filter(Case.CaseID == case_id).delete()
-        db.commit()
-        log_audit(db, user_data.get("sub"), "DELETE", "tbl_cases", f"حذف سجل ID: {case_id}")
-        return {"status": "success", "message": "تم الحذف بنجاح"}
-    except Exception as e:
-        db.rollback()
-        return {"status": "error", "message": str(e)}
-
-
-ARCHIVE_BASE_DIR = os.getenv("ARCHIVE_BASE_DIR", os.path.join(BASE_DIR, "archive_violations"))
-
-@app.delete("/api/cases/{case_id}")
-def delete_case(case_id: int, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
-    if user_data.get("role") not in ["Admin", "Supervisor"]:
-        raise HTTPException(status_code=403, detail="غير مسموح")
-    try:
-        db.query(Case).filter(Case.CaseID == case_id).delete()
         db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).delete()
-        db.query(Offender).filter(Offender.CaseID == case_id).delete()
-        db.query(Location).filter(Location.CaseID == case_id).delete()
         db.query(Judgement).filter(Judgement.CaseID == case_id).delete()
         db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).delete()
         db.query(ViolationType).filter(ViolationType.CaseID == case_id).delete()
         db.query(Archive).filter(Archive.CaseID == case_id).delete()
+        db.query(Offender).filter(Offender.CaseID == case_id).delete()
+        db.query(Location).filter(Location.CaseID == case_id).delete()
+        db.query(Case).filter(Case.CaseID == case_id).delete()
         db.commit()
         log_audit(db, user_data.get("sub"), "DELETE", "tbl_cases", f"حذف سجل ID: {case_id}")
         return {"status": "success", "message": "تم الحذف بنجاح"}
@@ -1254,7 +1318,9 @@ def delete_case(case_id: int, user_data: dict = Depends(get_current_user_payload
         db.rollback()
         return {"status": "error", "message": str(e)}
 
+
 ARCHIVE_BASE_DIR = os.getenv("ARCHIVE_BASE_DIR", os.path.join(BASE_DIR, "archive_violations"))
+
 
 def get_offender_folder_and_prefix(db: Session, case_id: int):
     case = db.query(Case).filter(Case.CaseID == case_id).first()
@@ -1268,6 +1334,7 @@ def get_offender_folder_and_prefix(db: Session, case_id: int):
         elif case.CaseNumber and case.CaseNumber.strip() and case.CaseNumber != "-":
             file_prefix = case.CaseNumber.strip()
     return offender_name, file_prefix
+
 
 def _save_archive_record(db: Session, case_id: int, rel_path: str, filename: str, file_type: str):
     try:
@@ -1285,6 +1352,7 @@ def _save_archive_record(db: Session, case_id: int, rel_path: str, filename: str
             db.rollback()
         except Exception:
             pass
+
 
 @app.get("/api/cases/{case_id}/archive-files")
 def get_case_archive_files(case_id: int, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
@@ -1311,6 +1379,7 @@ def get_case_archive_files(case_id: int, user_data: dict = Depends(get_current_u
 
     return {"status": "success", "files": found_files}
 
+
 @app.get("/api/archive/file/{path:path}")
 def serve_archive_file(path: str):
     clean_path = os.path.normpath(path).lstrip("\\/").replace("\\", "/")
@@ -1322,9 +1391,9 @@ def serve_archive_file(path: str):
         return FileResponse(file_path)
     raise HTTPException(status_code=404, detail="الملف غير موجود على الخادم")
 
+
 @app.get("/api/archive/open-folder/{case_id}")
 def open_offender_folder(case_id: int, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
-    # تم حذف أمر تشغيل explorer المحلي ليتوافق مع بيئة السحابة بدون أخطاء
     offender_name, _ = get_offender_folder_and_prefix(db, case_id)
     offender_dir = os.path.join(ARCHIVE_BASE_DIR, offender_name)
     os.makedirs(offender_dir, exist_ok=True)
@@ -1334,6 +1403,7 @@ def open_offender_folder(case_id: int, user_data: dict = Depends(get_current_use
         "folder": offender_name,
         "message": "النظام يعمل على السحابة؛ يمكنك استعراض المستندات أو رفعها وتحميلها مباشرة من نافذة الأرشيف."
     }
+
 
 @app.post("/api/cases/{case_id}/archive/upload")
 async def upload_archive_file(case_id: int, file: UploadFile = File(...), user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
@@ -1356,6 +1426,7 @@ async def upload_archive_file(case_id: int, file: UploadFile = File(...), user_d
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/api/cases/{case_id}/archive/scan")
 async def scan_and_save_document(
     case_id: int,
@@ -1363,11 +1434,6 @@ async def scan_and_save_document(
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
-    """
-    مسار المسح الضوئي المتوافق مع السحابة:
-    يستقبل الصورة الملتقطة من كاميرا/ماسح جهاز المستخدم مباشرة عبر المتصفح (UploadFile)
-    ويحفظها في مجلد الأرشيف وقاعدة البيانات، أو يلتقط محلياً فقط إذا لم يُرسل ملف وكان WIA متاحاً.
-    """
     if user_data.get("role") == "Viewer":
         raise HTTPException(status_code=403, detail="غير مسموح")
     offender_name, file_prefix = get_offender_folder_and_prefix(db, case_id)
@@ -1389,7 +1455,6 @@ async def scan_and_save_document(
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"تعذر حفظ ملف المسح الضوئي: {str(e)}")
 
-    # مسار بديل فقط في حال تشغيل الخادم محلياً على ويندوز مع WIA دون إرسال ملف
     if WIA_AVAILABLE and os.name == "nt":
         try:
             pythoncom.CoInitialize()
@@ -1417,6 +1482,7 @@ async def scan_and_save_document(
         detail="في بيئة السحابة يتم التقاط/اختيار صورة المسح الضوئي من جهاز المستخدم ورفعها مباشرة عبر زر المسح الضوئي."
     )
 
+
 @app.delete("/api/archive/file/{path:path}")
 def delete_archive_file(path: str, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") not in ["Admin", "Supervisor"]:
@@ -1426,7 +1492,7 @@ def delete_archive_file(path: str, user_data: dict = Depends(get_current_user_pa
     base_abs = os.path.abspath(ARCHIVE_BASE_DIR)
     if not file_path.startswith(base_abs):
         raise HTTPException(status_code=403, detail="مسار غير مسموح")
-    if os.path.exists(file_path):
+    if os.path.exists(file_path) and os.path.isfile(file_path):
         try:
             os.remove(file_path)
             try:
@@ -1439,7 +1505,8 @@ def delete_archive_file(path: str, user_data: dict = Depends(get_current_user_pa
             raise HTTPException(status_code=500, detail=str(e))
     raise HTTPException(status_code=404, detail="الملف غير موجود")
 
-# --- التصدير المحسّن (Excel & PDF & KML) مع تطبيق كافة فلاتر البحث بدقة ---
+
+# --- التصدير المحسّن (Excel & PDF & KML) مع تطبيق كافة فلاتر البحث وكافة الأعمدة ---
 @app.get("/api/cases/export-excel")
 def export_excel(
     q: Optional[str] = "",
@@ -1455,7 +1522,7 @@ def export_excel(
     status: Optional[str] = "",
     district: Optional[str] = "",
     vtype: Optional[str] = "",
-    year: Optional[int] = None,
+    year: Optional[str] = None,
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
@@ -1467,11 +1534,16 @@ def export_excel(
     results = query.yield_per(500).all()
 
     headers = [
-        "م", "معرف السجل", "مسلسل", "كود المتغير", "تاريخ المتغير",
+        "م", "معرف السجل (CaseID)", "مسلسل (SerialNo)", "كود المتغير", "تاريخ المتغير",
         "رقم المحضر", "تاريخ المحضر", "السنة", "رقم الإيقاف", "الرقم الإداري",
-        "رقم القرار", "تاريخ القرار", "المساحة", "ملاحظات المحضر", "خط العرض",
-        "خط الطول", "اسم المخالف", "الرقم القومي", "عنوان المخالف", "رقم الهاتف",
-        "الشارع", "المنطقة / الحي", "العنوان التفصيلي", "حالة التنفيذ", "الإجراء المتخذ",
+        "رقم القرار", "تاريخ القرار", "المساحة", "ملاحظات المحضر", "خط العرض", "خط الطول",
+        "اسم المخالف", "الرقم القومي", "عنوان المخالف", "رقم الهاتف", "ملاحظات المخالف",
+        "الشارع", "المنطقة / الحي", "العنوان التفصيلي", "المعلم المميز",
+        "حالة التنفيذ", "الإجراء المتخذ", "مستوى التنفيذ", "ملاحظات التنفيذ",
+        "يوجد استئناف", "قرار المحكمة", "تاريخ قرار المحكمة", "رقم قرار المحافظ",
+        "تاريخ قرار المحافظ", "الحكم النهائي", "تاريخ الحكم النهائي", "الغرامة",
+        "رقم عدم التنفيذ", "تاريخ صدور الإدارة", "رقم الجناية", "ملاحظات الأحكام",
+        "رقم التصالح", "تاريخ التصالح", "مبلغ التصالح", "ملاحظات التصالح",
         "نوع المخالفة", "وصف المخالفة"
     ]
 
@@ -1490,64 +1562,95 @@ def export_excel(
 
     header_cells = []
     for h_text in headers:
-        c = openpyxl.cell.WriteOnlyCell(ws, value=h_text)
-        c.fill = header_fill
-        c.font = header_font
-        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        c.border = thin_border
-        header_cells.append(c)
+        cell = openpyxl.cell.WriteOnlyCell(ws, value=h_text)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = thin_border
+        header_cells.append(cell)
     ws.append(header_cells)
 
     row_font = Font(name="Arial", size=10, color="000000")
-    col_widths = {idx + 1: max(len(h) + 4, 13) for idx, h in enumerate(headers)}
+    col_widths = {idx + 1: max(len(h) + 4, 14) for idx, h in enumerate(headers)}
+    text_format_cols = {"الرقم القومي", "رقم الهاتف", "كود المتغير", "رقم المحضر", "رقم القرار"}
 
-    for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-        nat_id_str = str(int(r_off.NationalID)) if r_off and r_off.NationalID and not math.isnan(r_off.NationalID) else ""
-        phone_str = str(int(r_off.Phone)) if r_off and r_off.Phone and not math.isnan(r_off.Phone) else ""
+    for idx, row_tuple in enumerate(results, 1):
+        r_case = row_tuple[0] if len(row_tuple) > 0 else None
+        r_off = row_tuple[1] if len(row_tuple) > 1 else None
+        r_loc = row_tuple[2] if len(row_tuple) > 2 else None
+        r_exec = row_tuple[3] if len(row_tuple) > 3 else None
+        r_judg = row_tuple[4] if len(row_tuple) > 4 else None
+        r_recon = row_tuple[5] if len(row_tuple) > 5 else None
+        r_vtype = row_tuple[6] if len(row_tuple) > 6 else None
+
+        nat_id_str = _clean_numeric_text(_get_attr(r_off, "NationalID"))
+        phone_str = _clean_numeric_text(_get_attr(r_off, "Phone"))
+        has_appeal_str = "نعم" if bool(_get_attr(r_judg, "HasAppeal", False)) else "لا"
 
         row_values = [
             idx,
-            r_case.CaseID if r_case else "",
-            r_case.SerialNo if r_case else "",
-            r_case.VariableCode if r_case else "",
-            r_case.VariableDate if r_case else "",
-            r_case.CaseNumber if r_case else "",
-            r_case.CaseDate if r_case else "",
-            r_case.year if r_case else "",
-            r_case.StopNumber if r_case else "",
-            r_case.AdminNumber if r_case else "",
-            r_case.DecisionNumber if r_case else "",
-            r_case.DecisionDate if r_case else "",
-            r_case.AreaSize if r_case else "",
-            r_case.Notes if r_case else "",
-            r_case.Latitude if r_case else "",
-            r_case.Longitude if r_case else "",
-            r_off.OffenderName if r_off else "",
+            _get_attr(r_case, "CaseID", ""),
+            _clean_numeric_text(_get_attr(r_case, "SerialNo")),
+            _safe_text(_get_attr(r_case, "VariableCode"), ""),
+            _safe_text(_get_attr(r_case, "VariableDate"), ""),
+            _safe_text(_get_attr(r_case, "CaseNumber"), ""),
+            _safe_text(_get_attr(r_case, "CaseDate"), ""),
+            _clean_numeric_text(_get_attr(r_case, "year")),
+            _safe_text(_get_attr(r_case, "StopNumber"), ""),
+            _safe_text(_get_attr(r_case, "AdminNumber"), ""),
+            _safe_text(_get_attr(r_case, "DecisionNumber"), ""),
+            _safe_text(_get_attr(r_case, "DecisionDate"), ""),
+            _safe_text(_get_attr(r_case, "AreaSize"), ""),
+            _safe_text(_get_attr(r_case, "Notes"), ""),
+            _safe_text(_get_attr(r_case, "Latitude"), ""),
+            _safe_text(_get_attr(r_case, "Longitude"), ""),
+            _safe_text(_get_attr(r_off, "OffenderName"), ""),
             nat_id_str,
-            r_off.OffenderAddress if r_off else "",
+            _safe_text(_get_attr(r_off, "OffenderAddress"), ""),
             phone_str,
-            r_loc.StreetName if r_loc else "",
-            r_loc.DistrictName if r_loc else "",
-            r_loc.FullAddress if r_loc else "",
-            r_exec.ExecutionStatusName if r_exec else "",
-            r_exec.procedure if r_exec else "",
-            r_vtype.ViolationTypeName if r_vtype else "",
-            r_vtype.ViolationDescription if r_vtype else ""
+            _safe_text(_get_attr(r_off, "Notes"), ""),
+            _safe_text(_get_attr(r_loc, "StreetName"), ""),
+            _safe_text(_get_attr(r_loc, "DistrictName"), ""),
+            _safe_text(_get_attr(r_loc, "FullAddress"), ""),
+            _safe_text(_get_attr(r_loc, "Landmark"), ""),
+            _safe_text(_get_attr(r_exec, "ExecutionStatusName"), ""),
+            _safe_text(_get_attr(r_exec, "procedure"), ""),
+            _safe_text(_get_attr(r_exec, "ExecutionLevel"), ""),
+            _safe_text(_get_attr(r_exec, "Notes"), ""),
+            has_appeal_str,
+            _safe_text(_get_attr(r_judg, "CourtDecision"), ""),
+            _safe_text(_get_attr(r_judg, "CourtDecisionDate"), ""),
+            _safe_text(_get_attr(r_judg, "DeputyGovernorDecision"), ""),
+            _safe_text(_get_attr(r_judg, "DateDeputyGovernorDecision"), ""),
+            _safe_text(_get_attr(r_judg, "FinalJudgement"), ""),
+            _safe_text(_get_attr(r_judg, "FinalJudgementDate"), ""),
+            _safe_text(_get_attr(r_judg, "TheFine"), ""),
+            _safe_text(_get_attr(r_judg, "NonExecutionNumber"), ""),
+            _safe_text(_get_attr(r_judg, "DepartmentIssueDate"), ""),
+            _safe_text(_get_attr(r_judg, "FelonyNumber"), ""),
+            _safe_text(_get_attr(r_judg, "Notes"), ""),
+            _safe_text(_get_attr(r_recon, "ReconciliationNumber"), ""),
+            _safe_text(_get_attr(r_recon, "ReconciliationDate"), ""),
+            _safe_text(_get_attr(r_recon, "FineAmount"), ""),
+            _safe_text(_get_attr(r_recon, "Notes"), ""),
+            _safe_text(_get_attr(r_vtype, "ViolationTypeName"), ""),
+            _safe_text(_get_attr(r_vtype, "ViolationDescription"), ""),
         ]
 
         row_cells = []
         for col_idx, val in enumerate(row_values, 1):
-            c = openpyxl.cell.WriteOnlyCell(ws, value=val)
-            c.font = row_font
-            c.border = thin_border
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            if headers[col_idx - 1] in ["الرقم القومي", "رقم الهاتف"]:
-                c.number_format = '@'
+            cell_val = str(val) if headers[col_idx - 1] in text_format_cols and val not in ("", None) else val
+            cell = openpyxl.cell.WriteOnlyCell(ws, value=cell_val)
+            cell.font = row_font
+            cell.border = thin_border
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            if headers[col_idx - 1] in text_format_cols:
+                cell.number_format = '@'
             if idx <= 200:
-                val_len = len(str(val or '')) + 4
+                val_len = len(str(cell_val or '')) + 4
                 if val_len > col_widths[col_idx]:
                     col_widths[col_idx] = min(val_len, 45)
-            row_cells.append(c)
+            row_cells.append(cell)
         ws.append(row_cells)
 
     for col_idx, width in col_widths.items():
@@ -1561,6 +1664,7 @@ def export_excel(
         "Content-Disposition": f"attachment; filename=Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     }
     return StreamingResponse(output, headers=headers_res, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
 
 @app.get("/api/cases/export-pdf")
 def export_pdf(
@@ -1577,7 +1681,7 @@ def export_pdf(
     status: Optional[str] = "",
     district: Optional[str] = "",
     vtype: Optional[str] = "",
-    year: Optional[int] = None,
+    year: Optional[str] = None,
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
@@ -1597,30 +1701,39 @@ def export_pdf(
     cell_style = ParagraphStyle('ArabicCell', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=8, leading=10)
     header_style = ParagraphStyle('ArabicHeader', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=11, textColor=colors.whitesmoke)
 
-    title_text = ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة")
-    story.append(Paragraph(title_text, title_style))
+    story.append(Paragraph(ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة"), title_style))
     story.append(Spacer(1, 15))
 
-    raw_headers = ["حالة التنفيذ", "السنة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
+    raw_headers = ["حالة التنفيذ", "السنة", "نوع المخالفة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
     headers = [Paragraph(ar_text(h), header_style) for h in raw_headers]
-
     table_data = [headers]
 
-    for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-        address_text = (r_loc.FullAddress if r_loc and r_loc.FullAddress else (r_off.OffenderAddress if r_off else '-'))
+    for idx, row_tuple in enumerate(results, 1):
+        r_case = row_tuple[0] if len(row_tuple) > 0 else None
+        r_off = row_tuple[1] if len(row_tuple) > 1 else None
+        r_loc = row_tuple[2] if len(row_tuple) > 2 else None
+        r_exec = row_tuple[3] if len(row_tuple) > 3 else None
+        r_vtype = row_tuple[6] if len(row_tuple) > 6 else None
+
+        address_text = _safe_text(_get_attr(r_loc, "FullAddress"), "") or _safe_text(_get_attr(r_loc, "StreetName"), "") or _safe_text(_get_attr(r_off, "OffenderAddress"), "-")
+        exec_text = _get_attr(r_exec, "ExecutionStatusName") or _get_attr(r_exec, "procedure") or "تنفيذ جزئي"
+        vtype_text = _safe_text(_get_attr(r_vtype, "ViolationTypeName"), "-")
+        yr_text = _clean_numeric_text(_get_attr(r_case, "year")) or "-"
+
         row = [
-            Paragraph(ar_text(r_exec.ExecutionStatusName if r_exec else 'تنفيذ جزئي'), cell_style),
-            Paragraph(ar_text(str(r_case.year) if r_case and r_case.year else '-'), cell_style),
-            Paragraph(ar_text(r_case.DecisionNumber or '-'), cell_style),
+            Paragraph(ar_text(exec_text), cell_style),
+            Paragraph(ar_text(yr_text), cell_style),
+            Paragraph(ar_text(vtype_text), cell_style),
+            Paragraph(ar_text(_safe_text(_get_attr(r_case, "DecisionNumber"), "-")), cell_style),
             Paragraph(ar_text(address_text), cell_style),
-            Paragraph(ar_text(r_off.OffenderName if r_off else 'غير مسجل'), cell_style),
-            Paragraph(ar_text(r_case.CaseNumber or '-'), cell_style),
-            Paragraph(ar_text(r_case.VariableCode or '-'), cell_style),
+            Paragraph(ar_text(_safe_text(_get_attr(r_off, "OffenderName"), "غير مسجل")), cell_style),
+            Paragraph(ar_text(_safe_text(_get_attr(r_case, "CaseNumber"), "-")), cell_style),
+            Paragraph(ar_text(_safe_text(_get_attr(r_case, "VariableCode"), "-")), cell_style),
             Paragraph(ar_text(str(idx)), cell_style)
         ]
         table_data.append(row)
 
-    t = Table(table_data, colWidths=[90, 50, 80, 220, 150, 85, 85, 30], repeatRows=1)
+    t = Table(table_data, colWidths=[80, 45, 95, 70, 195, 130, 75, 75, 30], repeatRows=1)
     t.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
@@ -1638,6 +1751,7 @@ def export_pdf(
     headers_res = {"Content-Disposition": f"attachment; filename={filename}"}
     return StreamingResponse(buffer, headers=headers_res, media_type="application/pdf")
 
+
 @app.get("/api/cases/export-kml")
 def export_kml(
     q: Optional[str] = "",
@@ -1653,7 +1767,7 @@ def export_kml(
     status: Optional[str] = "",
     district: Optional[str] = "",
     vtype: Optional[str] = "",
-    year: Optional[int] = None,
+    year: Optional[str] = None,
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
@@ -1664,18 +1778,30 @@ def export_kml(
     )
     results = query.yield_per(500).all()
     kml_items = []
-    for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
-        if r_case.Latitude and r_case.Longitude:
+    for row_tuple in results:
+        r_case = row_tuple[0] if len(row_tuple) > 0 else None
+        r_off = row_tuple[1] if len(row_tuple) > 1 else None
+        lat_raw = _get_attr(r_case, "Latitude")
+        lon_raw = _get_attr(r_case, "Longitude")
+        if lat_raw and lon_raw:
             try:
-                lat_val, lon_val = float(r_case.Latitude), float(r_case.Longitude)
-                name = f"مخالفة: {r_off.OffenderName if r_off and r_off.OffenderName else 'غير مسجل'} - محضر: {r_case.CaseNumber or '-'}"
-                kml_items.append(f"""<Placemark><name><![CDATA[{name}]]></name><Point><coordinates>{lon_val},{lat_val},0</coordinates></Point></Placemark>""")
+                lat_val, lon_val = float(str(lat_raw).strip()), float(str(lon_raw).strip())
+                off_name = _safe_text(_get_attr(r_off, "OffenderName"), "غير مسجل")
+                case_num = _safe_text(_get_attr(r_case, "CaseNumber"), "-")
+                name = f"مخالفة: {off_name} - محضر: {case_num}"
+                kml_items.append(
+                    f"""<Placemark><name><![CDATA[{name}]]></name><Point><coordinates>{lon_val},{lat_val},0</coordinates></Point></Placemark>"""
+                )
             except Exception:
                 continue
-    kml_content = f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>مخالفات المنظومة السيادية</name>{''.join(kml_items)}</Document></kml>"""
+    kml_content = (
+        f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2">"""
+        f"""<Document><name>مخالفات المنظومة السيادية</name>{''.join(kml_items)}</Document></kml>"""
+    )
     response = Response(content=kml_content, media_type="application/vnd.google-earth.kml+xml")
     response.headers["Content-Disposition"] = f"attachment; filename=Sovereign_Violations_{datetime.now().strftime('%Y-%m-%d')}.kml"
     return response
+
 
 # --- الواجهة الأمامية الشاملة (سحابية + محلية) ---
 @app.get("/", response_class=HTMLResponse)
@@ -1820,38 +1946,38 @@ def serve_dashboard():
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
-                    <input type="text" x-model="searchVarCode" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchVarCode" @input.debounce.300ms="loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-blue-400 mb-1 font-bold">بحث دقيق: رقم المحضر</label>
-                    <input type="text" x-model="searchCaseNo" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchCaseNo" @input.debounce.300ms="loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-purple-400 mb-1 font-bold">بحث دقيق: قرار المحافظ</label>
-                    <input type="text" x-model="searchDecisionNo" @input.debounce.350ms="loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchDecisionNo" @input.debounce.300ms="loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-indigo-400 mb-1 font-bold">بحث دقيق: الرقم القومي للمخالف</label>
-                    <input type="text" x-model="searchNationalID" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchNationalID" @input.debounce.300ms="loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                 <div>
-                    <input type="text" x-model="searchOffender" @input.debounce.350ms="loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white">
+                    <input type="text" x-model="searchOffender" @input.debounce.300ms="loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white">
                 </div>
                 <div>
-                    <input type="text" x-model="searchAddress" @input.debounce.350ms="loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white">
+                    <input type="text" x-model="searchAddress" @input.debounce.300ms="loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white">
                 </div>
                 <div>
-                    <input type="text" x-model="searchLat" @input.debounce.350ms="loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchLat" @input.debounce.300ms="loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
-                    <input type="text" x-model="searchLon" @input.debounce.350ms="loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchLon" @input.debounce.300ms="loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <select x-model="districtFilter" @change="loadData(1)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-500 text-slate-200">
                     <option value="">جميع المناطق والأحياء</option>
-                    <template x-for="d in defaultDistricts" :key="d">
+                    <template x-for="d in availableDistricts" :key="d">
                         <option :value="d" x-text="d"></option>
                     </template>
                 </select>
@@ -1872,16 +1998,16 @@ def serve_dashboard():
             <div class="flex flex-wrap gap-3 items-center justify-between pt-2 border-t border-slate-700/60">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input type="text" x-model="searchQuery" @input.debounce.350ms="loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-900 border border-slate-700 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
+                    <input type="text" x-model="searchQuery" @input.debounce.300ms="loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-900 border border-slate-700 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
                 </div>
                 <div class="flex items-center gap-2">
                     <select x-model="vtypeFilter" @change="loadData(1)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
                         <option value="">جميع أنواع المخالفات</option>
-                        <template x-for="vt in defaultViolationTypes" :key="vt">
+                        <template x-for="vt in availableViolationTypes" :key="vt">
                             <option :value="vt" x-text="vt"></option>
                         </template>
                     </select>
-                    <input type="number" x-model.number="yearFilter" @input.debounce.350ms="loadData(1)" placeholder="السنة" class="w-20 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <input type="text" x-model="yearFilter" @input.debounce.300ms="loadData(1)" placeholder="السنة" class="w-24 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
                     <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
@@ -1908,7 +2034,7 @@ def serve_dashboard():
                     <tbody class="divide-y divide-slate-700/50 text-sm">
                         <template x-for="(row, index) in tableData" :key="row.CaseID">
                             <tr class="hover:bg-slate-700/30 transition">
-                                <td class="p-4 text-slate-400" x-text="((currentPage - 1) * 50) + index + 1"></td>
+                                <td class="p-4 text-slate-400" x-text="((currentPage - 1) * pageSize) + index + 1"></td>
                                 <td class="p-4 font-bold text-amber-400 select-all" x-text="row.VariableCode"></td>
                                 <td class="p-4 font-bold text-blue-400 select-all" x-text="row.CaseNumber"></td>
                                 <td class="p-4 font-bold text-amber-300 select-all" x-text="row.DecisionNumber"></td>
@@ -1921,7 +2047,7 @@ def serve_dashboard():
                                     <div class="text-xs font-mono text-emerald-400 mt-1" x-show="row.Latitude && row.Longitude" x-text="'📌 ' + row.Latitude + ', ' + row.Longitude"></div>
                                 </td>
                                 <td class="p-4 font-semibold text-purple-300 select-all" x-text="row.ViolationTypeName || '-'"></td>
-                                <td class="p-4 text-cyan-400" x-text="row.year"></td>
+                                <td class="p-4 text-cyan-400" x-text="row.year || '-'"></td>
                                 <td class="p-4"><span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" x-text="row.ExecutionStatusName"></span></td>
                                 <td class="p-4 text-center">
                                     <div class="flex justify-center gap-1.5">
@@ -1986,7 +2112,7 @@ def serve_dashboard():
                         <div><label class="block text-xs text-slate-400 mb-1">الرقم الإداري (AdminNumber)</label><input type="text" x-model="form.AdminNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
                         <div><label class="block text-xs text-slate-400 mb-1">رقم القرار (DecisionNumber)</label><input type="text" x-model="form.DecisionNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
                         <div><label class="block text-xs text-slate-400 mb-1">تاريخ القرار (DecisionDate)</label><input type="text" x-model="form.DecisionDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">مساحة الأرض (AreaSize)</label><input type="number" step="any" x-model.number="form.AreaSize" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">مساحة الأرض (AreaSize)</label><input type="text" x-model="form.AreaSize" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
                     </div>
                     <div class="bg-slate-900 p-4 rounded-2xl border border-slate-700 space-y-3">
                         <div class="flex justify-between items-center">
@@ -2003,8 +2129,8 @@ def serve_dashboard():
 
                 <div x-show="activeTab === 'offenders'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div><label class="block text-xs text-slate-400 mb-1">اسم المخالف (OffenderName)</label><input type="text" x-model="form.OffenderName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="number" step="any" x-model.number="form.OffenderNationalID" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="number" step="any" x-model.number="form.Phone" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="text" x-model="form.OffenderNationalID" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="text" x-model="form.Phone" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
                     <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">عنوان المخالف (OffenderAddress)</label><input type="text" x-model="form.OffenderAddress" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات المخالف (Notes)</label><textarea x-model="form.OffenderNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
@@ -2014,7 +2140,7 @@ def serve_dashboard():
                         <label class="block text-xs text-slate-400 mb-1">اختر نوع المخالفة من القائمة المعيارية</label>
                         <select x-model="form.ViolationTypeName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                             <option value="">-- اختر نوع المخالفة --</option>
-                            <template x-for="vt in defaultViolationTypes" :key="vt">
+                            <template x-for="vt in availableViolationTypes" :key="vt">
                                 <option :value="vt" x-text="vt"></option>
                             </template>
                         </select>
@@ -2035,7 +2161,7 @@ def serve_dashboard():
                         <label class="block text-xs text-slate-400 mb-1">اسم المنطقة / الحي (DistrictName)</label>
                         <select x-model="form.DistrictName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                             <option value="">-- اختر المنطقة / الحي --</option>
-                            <template x-for="d in defaultDistricts" :key="d">
+                            <template x-for="d in availableDistricts" :key="d">
                                 <option :value="d" x-text="d"></option>
                             </template>
                         </select>
@@ -2073,22 +2199,22 @@ def serve_dashboard():
                         </select>
                     </div>
                     <div><label class="block text-xs text-slate-400 mb-1">قرار المحكمة (CourtDecision)</label><input type="text" x-model="form.CourtDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحكمة (CourtDecisionDate)</label><input type="number" step="any" x-model.number="form.CourtDecisionDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم قرار المحافظ (Deputy Governor Decision)</label><input type="number" x-model.number="form.DeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحافظ (Date Deputy Governor's Decision)</label><input type="number" step="any" x-model.number="form.DateDeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الحكم النهائي (FinalJudgement)</label><input type="number" step="any" x-model.number="form.FinalJudgement" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ الحكم النهائي (FinalJudgementDate)</label><input type="number" step="any" x-model.number="form.FinalJudgementDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الغرامة (The fine)</label><input type="number" step="any" x-model.number="form.TheFine" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم عدم التنفيذ (NonExecutionNumber)</label><input type="number" x-model.number="form.NonExecutionNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ صدور الإدارة (Department issue date)</label><input type="number" step="any" x-model.number="form.DepartmentIssueDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم الجناية (FelonyNumber)</label><input type="number" step="any" x-model.number="form.FelonyNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحكمة (CourtDecisionDate)</label><input type="text" x-model="form.CourtDecisionDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم قرار المحافظ (Deputy Governor Decision)</label><input type="text" x-model="form.DeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحافظ (Date Deputy Governor's Decision)</label><input type="text" x-model="form.DateDeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الحكم النهائي (FinalJudgement)</label><input type="text" x-model="form.FinalJudgement" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ الحكم النهائي (FinalJudgementDate)</label><input type="text" x-model="form.FinalJudgementDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الغرامة (The fine)</label><input type="text" x-model="form.TheFine" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم عدم التنفيذ (NonExecutionNumber)</label><input type="text" x-model="form.NonExecutionNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ صدور الإدارة (Department issue date)</label><input type="text" x-model="form.DepartmentIssueDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم الجناية (FelonyNumber)</label><input type="text" x-model="form.FelonyNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs text-slate-400 mb-1">ملاحظات تنفيذ الأحكام (Notes)</label><textarea x-model="form.JudgementNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
 
                 <div x-show="activeTab === 'reconciliation'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div><label class="block text-xs text-slate-400 mb-1">رقم التصالح (ReconciliationNumber)</label><input type="text" x-model="form.ReconciliationNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div><label class="block text-xs text-slate-400 mb-1">تاريخ التصالح (ReconciliationDate)</label><input type="text" x-model="form.ReconciliationDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">مبلغ التصالح (FineAmount)</label><input type="number" step="any" x-model.number="form.FineAmount" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">مبلغ التصالح (FineAmount)</label><input type="text" x-model="form.FineAmount" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات التصالح (Notes)</label><textarea x-model="form.ReconNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
 
@@ -2099,12 +2225,12 @@ def serve_dashboard():
                                 <i class="fa-solid fa-box-archive"></i> الأرشيف السحابي للمستندات
                             </span>
                             <span class="bg-slate-800 px-3 py-1 rounded-full text-xs font-mono text-slate-300"
-                                  x-text="'المستند ' + (archiveList.length > 0 && !archiveList[0].includes('لا توجد') ? archiveIndex + 1 : 0) + ' من ' + (archiveList[0] && archiveList[0].includes('لا توجد') ? 0 : archiveList.length)">
+                                  x-text="'المستند ' + (archiveList.length > 0 && !archiveList[0].includes('لا توجد') && !archiveList[0].includes('خطأ') ? archiveIndex + 1 : 0) + ' من ' + (archiveList[0] && (archiveList[0].includes('لا توجد') || archiveList[0].includes('خطأ')) ? 0 : archiveList.length)">
                             </span>
                         </div>
 
                         <div class="min-h-[420px] bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center relative overflow-auto p-2">
-                            <template x-if="archiveList.length > 0 && !archiveList[archiveIndex].includes('لا توجد')">
+                            <template x-if="archiveList.length > 0 && !archiveList[archiveIndex].includes('لا توجد') && !archiveList[archiveIndex].includes('خطأ')">
                                 <div class="text-center space-y-3 w-full h-full flex flex-col items-center justify-center">
                                     <template x-if="archiveList[archiveIndex].match(/\.(jpg|jpeg|png|gif|webp)$/i)">
                                         <div class="w-full flex justify-center items-center overflow-auto">
@@ -2132,10 +2258,10 @@ def serve_dashboard():
                                 </div>
                             </template>
 
-                            <template x-if="archiveList.length === 0 || archiveList[archiveIndex].includes('لا توجد')">
+                            <template x-if="archiveList.length === 0 || archiveList[archiveIndex].includes('لا توجد') || archiveList[archiveIndex].includes('خطأ')">
                                 <div class="text-slate-400 text-sm py-16 space-y-3">
                                     <i class="fa-solid fa-folder-open text-5xl text-slate-600 block"></i>
-                                    <div>لا توجد مستندات مطابقة لهذا السجل حالياً</div>
+                                    <div x-text="archiveList[archiveIndex] || 'لا توجد مستندات مطابقة لهذا السجل حالياً'"></div>
                                 </div>
                             </template>
                         </div>
@@ -2346,7 +2472,7 @@ def serve_dashboard():
             return {
                 isLoggedIn: false, isLoggingIn: false, loginError: '', currentUser: '', currentRole: '', authToken: '',
                 loginForm: { username: '', password: '' },
-                tableData: [], stats: {}, currentPage: 1, totalPages: 1, totalRecords: 0,
+                tableData: [], stats: {}, currentPage: 1, pageSize: 50, totalPages: 1, totalRecords: 0,
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, activeTab: 'cases',
@@ -2362,6 +2488,14 @@ def serve_dashboard():
                 defaultViolationTypes: [
                     "بناء بدون ترخيص", "مخالفة ترخيص البناء المنصرف", "تعدي على أملاك الدولة", "تجاوز قيود الارتفاع / زيادة أدوار", "بناء على أرض زراعية", "تغيير استخدام (من سكني إلى تجاري/إداري)", "مخالفة خط التنظيم / البروزات", "عدم الالتزام بالرسومات الهندسية المعتمدة", "استئناف أعمال بعد صدور قرار وقف", "ترميم / تعديل بإنشاءات بدون ترخيص", "هدم بدون ترخيص"
                 ],
+                get availableDistricts() {
+                    let dyn = (this.stats && Array.isArray(this.stats.districts)) ? this.stats.districts : [];
+                    return Array.from(new Set([...this.defaultDistricts, ...dyn])).filter(Boolean);
+                },
+                get availableViolationTypes() {
+                    let dyn = (this.stats && Array.isArray(this.stats.violation_types)) ? this.stats.violation_types : [];
+                    return Array.from(new Set([...this.defaultViolationTypes, ...dyn])).filter(Boolean);
+                },
                 userForm: { Username: '', Password: '', FullName: '', Role: 'DataEntry', IsActive: true },
                 form: {
                     SerialNo: null, VariableCode: '', VariableDate: '', CaseNumber: '', CaseDate: '', year: new Date().getFullYear(), StopNumber: '', AdminNumber: '', DecisionNumber: '', DecisionDate: '', AreaSize: null, Notes: '', Latitude: '', Longitude: '',
@@ -2374,19 +2508,19 @@ def serve_dashboard():
                 },
                 buildFilterQueryString() {
                     let params = new URLSearchParams();
-                    if (this.searchQuery && this.searchQuery.trim()) params.append('q', this.searchQuery.trim());
-                    if (this.searchVarCode && this.searchVarCode.trim()) params.append('var_code', this.searchVarCode.trim());
-                    if (this.searchCaseNo && this.searchCaseNo.trim()) params.append('case_no', this.searchCaseNo.trim());
-                    if (this.searchDecisionNo && this.searchDecisionNo.trim()) params.append('decision_no', this.searchDecisionNo.trim());
-                    if (this.searchNationalID && this.searchNationalID.trim()) params.append('national_id', this.searchNationalID.trim());
-                    if (this.searchLat && this.searchLat.trim()) params.append('lat', this.searchLat.trim());
-                    if (this.searchLon && this.searchLon.trim()) params.append('lon', this.searchLon.trim());
-                    if (this.searchOffender && this.searchOffender.trim()) params.append('offender', this.searchOffender.trim());
-                    if (this.searchAddress && this.searchAddress.trim()) params.append('address', this.searchAddress.trim());
-                    if (this.statusFilter && this.statusFilter.trim()) params.append('status', this.statusFilter.trim());
-                    if (this.districtFilter && this.districtFilter.trim()) params.append('district', this.districtFilter.trim());
-                    if (this.vtypeFilter && this.vtypeFilter.trim()) params.append('vtype', this.vtypeFilter.trim());
-                    if (this.yearFilter) params.append('year', this.yearFilter);
+                    if (this.searchQuery && String(this.searchQuery).trim()) params.append('q', String(this.searchQuery).trim());
+                    if (this.searchVarCode && String(this.searchVarCode).trim()) params.append('var_code', String(this.searchVarCode).trim());
+                    if (this.searchCaseNo && String(this.searchCaseNo).trim()) params.append('case_no', String(this.searchCaseNo).trim());
+                    if (this.searchDecisionNo && String(this.searchDecisionNo).trim()) params.append('decision_no', String(this.searchDecisionNo).trim());
+                    if (this.searchNationalID && String(this.searchNationalID).trim()) params.append('national_id', String(this.searchNationalID).trim());
+                    if (this.searchLat && String(this.searchLat).trim()) params.append('lat', String(this.searchLat).trim());
+                    if (this.searchLon && String(this.searchLon).trim()) params.append('lon', String(this.searchLon).trim());
+                    if (this.searchOffender && String(this.searchOffender).trim()) params.append('offender', String(this.searchOffender).trim());
+                    if (this.searchAddress && String(this.searchAddress).trim()) params.append('address', String(this.searchAddress).trim());
+                    if (this.statusFilter && String(this.statusFilter).trim()) params.append('status', String(this.statusFilter).trim());
+                    if (this.districtFilter && String(this.districtFilter).trim()) params.append('district', String(this.districtFilter).trim());
+                    if (this.vtypeFilter && String(this.vtypeFilter).trim()) params.append('vtype', String(this.vtypeFilter).trim());
+                    if (this.yearFilter && String(this.yearFilter).trim()) params.append('year', String(this.yearFilter).trim());
                     return params.toString();
                 },
                 async login() {
@@ -2581,7 +2715,7 @@ def serve_dashboard():
                                 this.form.Longitude = pos.coords.longitude.toFixed(6);
                                 alert("✔ تم جلب الإحداثيات بنجاح!");
                             },
-                            (err) => { alert("تعذر التقاط الموقع."); },
+                            () => { alert("تعذر التقاط الموقع."); },
                             { enableHighAccuracy: true }
                         );
                     } else { alert("GPS غير مدعوم"); }
@@ -2663,7 +2797,7 @@ def serve_dashboard():
                     try {
                         let qs = this.buildFilterQueryString();
                         let joiner = qs ? '&' : '';
-                        let url = `/api/cases/search?${qs}${joiner}page=${this.currentPage}&limit=50`;
+                        let url = `/api/cases/search?${qs}${joiner}page=${this.currentPage}&limit=${this.pageSize}`;
                         let res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + this.authToken } });
                         let data = await res.json();
                         if (res.ok && data.status === 'success') {
@@ -2690,8 +2824,12 @@ def serve_dashboard():
                     }
                 },
                 async uploadArchiveFile(event) {
-                    let file = event.target.files[0];
-                    if (!file || !this.currentCaseId) { alert("يجب حفظ السجل أو فتحه أولاً قبل رفع المستندات"); return; }
+                    let file = event && event.target && event.target.files ? event.target.files[0] : null;
+                    if (!file || !this.currentCaseId) {
+                        alert("يجب حفظ السجل أو فتحه أولاً قبل رفع المستندات");
+                        if (event && event.target) event.target.value = '';
+                        return;
+                    }
                     let formData = new FormData();
                     formData.append("file", file);
                     try {
@@ -2725,40 +2863,44 @@ def serve_dashboard():
                 },
                 async openModal() {
                     this.isEditMode = false; this.currentCaseId = null; this.activeTab = 'cases'; this.isSaving = false;
+                    let nextSerial = 1;
                     try {
                         let res = await fetch('/api/next-serial', { headers: { 'Authorization': 'Bearer ' + this.authToken } });
                         let data = await res.json();
-                        this.form.SerialNo = data.next_serial;
-                    } catch(e) { this.form.SerialNo = 1; }
+                        if (data && data.next_serial) nextSerial = data.next_serial;
+                    } catch(e) { nextSerial = 1; }
 
-                    this.form.VariableCode = ''; this.form.VariableDate = ''; this.form.CaseNumber = ''; this.form.CaseDate = ''; this.form.year = new Date().getFullYear(); this.form.StopNumber = ''; this.form.AdminNumber = ''; this.form.DecisionNumber = ''; this.form.DecisionDate = ''; this.form.AreaSize = null; this.form.Notes = ''; this.form.Latitude = ''; this.form.Longitude = '';
-                    this.form.OffenderName = ''; this.form.OffenderNationalID = null; this.form.OffenderAddress = ''; this.form.Phone = null; this.form.OffenderNotes = '';
-                    this.form.StreetName = ''; this.form.DistrictName = ''; this.form.FullAddress = ''; this.form.Landmark = '';
-                    this.form.ExecutionStatusName = 'تنفيذ جزئي'; this.form.procedure = ''; this.form.ExecutionLevel = ''; this.form.ExecNotes = '';
-                    this.form.HasAppeal = false; this.form.CourtDecision = ''; this.form.CourtDecisionDate = null; this.form.DeputyGovernorDecision = null; this.form.DateDeputyGovernorDecision = null; this.form.FinalJudgement = null; this.form.FinalJudgementDate = null; this.form.TheFine = null; this.form.NonExecutionNumber = null; this.form.DepartmentIssueDate = null; this.form.FelonyNumber = null; this.form.JudgementNotes = '';
-                    this.form.ReconciliationNumber = ''; this.form.ReconciliationDate = ''; this.form.FineAmount = null; this.form.ReconNotes = '';
-                    this.form.ViolationTypeName = ''; this.form.ViolationDescription = '';
+                    this.form = {
+                        SerialNo: nextSerial, VariableCode: '', VariableDate: '', CaseNumber: '', CaseDate: '', year: new Date().getFullYear(), StopNumber: '', AdminNumber: '', DecisionNumber: '', DecisionDate: '', AreaSize: null, Notes: '', Latitude: '', Longitude: '',
+                        OffenderName: '', OffenderNationalID: null, OffenderAddress: '', Phone: null, OffenderNotes: '',
+                        StreetName: '', DistrictName: '', FullAddress: '', Landmark: '',
+                        ExecutionStatusName: 'تنفيذ جزئي', procedure: '', ExecutionLevel: '', ExecNotes: '',
+                        HasAppeal: false, CourtDecision: '', CourtDecisionDate: null, DeputyGovernorDecision: null, DateDeputyGovernorDecision: null, FinalJudgement: null, FinalJudgementDate: null, TheFine: null, NonExecutionNumber: null, DepartmentIssueDate: null, FelonyNumber: null, JudgementNotes: '',
+                        ReconciliationNumber: '', ReconciliationDate: '', FineAmount: null, ReconNotes: '',
+                        ViolationTypeName: '', ViolationDescription: ''
+                    };
                     this.archiveList = ['لا توجد مستندات مطابقة لهذا السجل'];
+                    this.archiveIndex = 0;
                     this.showModal = true;
                 },
                 editCase(row) {
                     this.isEditMode = true; this.currentCaseId = row.CaseID; this.activeTab = 'cases'; this.isSaving = false;
                     this.form = {
-                        SerialNo: row.SerialNo === '-' ? null : row.SerialNo,
-                        VariableCode: row.VariableCode === '-' ? '' : row.VariableCode,
+                        SerialNo: row.SerialNo === '-' || row.SerialNo === '' ? null : row.SerialNo,
+                        VariableCode: row.VariableCode === '-' ? '' : (row.VariableCode || ''),
                         VariableDate: row.VariableDate || '',
-                        CaseNumber: row.CaseNumber === '-' ? '' : row.CaseNumber,
+                        CaseNumber: row.CaseNumber === '-' ? '' : (row.CaseNumber || ''),
                         CaseDate: row.CaseDate || '',
-                        year: row.year === '-' ? null : row.year,
+                        year: row.year === '-' || row.year === '' ? null : row.year,
                         StopNumber: row.StopNumber || '',
                         AdminNumber: row.AdminNumber || '',
-                        DecisionNumber: row.DecisionNumber === '-' ? '' : row.DecisionNumber,
+                        DecisionNumber: row.DecisionNumber === '-' ? '' : (row.DecisionNumber || ''),
                         DecisionDate: row.DecisionDate || '',
                         AreaSize: row.AreaSize || null,
                         Notes: row.Notes || '',
                         Latitude: row.Latitude || '',
                         Longitude: row.Longitude || '',
-                        OffenderName: row.OffenderName || '',
+                        OffenderName: row.OffenderName === 'غير مسجل' ? '' : (row.OffenderName || ''),
                         OffenderNationalID: row.OffenderNationalID || null,
                         OffenderAddress: row.OffenderAddress || '',
                         Phone: row.Phone || null,
@@ -2771,7 +2913,7 @@ def serve_dashboard():
                         procedure: row.procedure || '',
                         ExecutionLevel: row.ExecutionLevel || '',
                         ExecNotes: row.ExecNotes || '',
-                        HasAppeal: row.HasAppeal || false,
+                        HasAppeal: Boolean(row.HasAppeal),
                         CourtDecision: row.CourtDecision || '',
                         CourtDecisionDate: row.CourtDecisionDate || null,
                         DeputyGovernorDecision: row.DeputyGovernorDecision || null,
@@ -2801,10 +2943,28 @@ def serve_dashboard():
                     this.isSaving = true;
                     try {
                         let url = this.isEditMode ? `/api/cases/${this.currentCaseId}` : `/api/cases`;
+                        let payloadToSend = {
+                            ...this.form,
+                            SerialNo: this.form.SerialNo !== null && this.form.SerialNo !== '' ? String(this.form.SerialNo) : null,
+                            year: this.form.year !== null && this.form.year !== '' ? String(this.form.year) : null,
+                            AreaSize: this.form.AreaSize !== null && this.form.AreaSize !== '' ? String(this.form.AreaSize) : null,
+                            OffenderNationalID: this.form.OffenderNationalID !== null && this.form.OffenderNationalID !== '' ? String(this.form.OffenderNationalID) : null,
+                            Phone: this.form.Phone !== null && this.form.Phone !== '' ? String(this.form.Phone) : null,
+                            CourtDecisionDate: this.form.CourtDecisionDate !== null && this.form.CourtDecisionDate !== '' ? String(this.form.CourtDecisionDate) : null,
+                            DeputyGovernorDecision: this.form.DeputyGovernorDecision !== null && this.form.DeputyGovernorDecision !== '' ? String(this.form.DeputyGovernorDecision) : null,
+                            DateDeputyGovernorDecision: this.form.DateDeputyGovernorDecision !== null && this.form.DateDeputyGovernorDecision !== '' ? String(this.form.DateDeputyGovernorDecision) : null,
+                            FinalJudgement: this.form.FinalJudgement !== null && this.form.FinalJudgement !== '' ? String(this.form.FinalJudgement) : null,
+                            FinalJudgementDate: this.form.FinalJudgementDate !== null && this.form.FinalJudgementDate !== '' ? String(this.form.FinalJudgementDate) : null,
+                            TheFine: this.form.TheFine !== null && this.form.TheFine !== '' ? String(this.form.TheFine) : null,
+                            NonExecutionNumber: this.form.NonExecutionNumber !== null && this.form.NonExecutionNumber !== '' ? String(this.form.NonExecutionNumber) : null,
+                            DepartmentIssueDate: this.form.DepartmentIssueDate !== null && this.form.DepartmentIssueDate !== '' ? String(this.form.DepartmentIssueDate) : null,
+                            FelonyNumber: this.form.FelonyNumber !== null && this.form.FelonyNumber !== '' ? String(this.form.FelonyNumber) : null,
+                            FineAmount: this.form.FineAmount !== null && this.form.FineAmount !== '' ? String(this.form.FineAmount) : null
+                        };
                         let res = await fetch(url, {
                             method: this.isEditMode ? 'PUT' : 'POST',
                             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this.authToken },
-                            body: JSON.stringify(this.form)
+                            body: JSON.stringify(payloadToSend)
                         });
                         let result = await res.json();
                         if (res.ok && result.status === 'success') {
