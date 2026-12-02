@@ -331,12 +331,7 @@ def build_filtered_cases_query(
     if decision_no and decision_no.strip():
         query = query.filter(Case.DecisionNumber.ilike(f"%{decision_no.strip()}%"))
     if national_id and national_id.strip():
-        try:
-            n_val = float(national_id.strip())
-            query = query.filter(Offender.NationalID == n_val)
-        except:
-            query = query.filter(Offender.NationalID == -999999)
-
+        query = query.filter(Offender.NationalID.ilike(f"%{national_id.strip()}%"))
     if lat and lat.strip():
         query = query.filter(Case.Latitude.ilike(f"%{lat.strip()}%"))
     if lon and lon.strip():
@@ -359,10 +354,6 @@ def build_filtered_cases_query(
     if q and q.strip():
         clean_q = q.strip()
         search_filter = f"%{clean_q}%"
-        try:
-            numeric_val = float(clean_q)
-        except:
-            numeric_val = None
 
         filters = [
             Case.VariableCode.ilike(search_filter),
@@ -371,12 +362,11 @@ def build_filtered_cases_query(
             Case.Latitude.ilike(search_filter),
             Case.Longitude.ilike(search_filter),
             Offender.OffenderName.ilike(search_filter),
+            Offender.NationalID.ilike(search_filter),
             Location.FullAddress.ilike(search_filter),
             Location.DistrictName.ilike(search_filter),
             ViolationType.ViolationTypeName.ilike(search_filter)
         ]
-        if numeric_val is not None:
-            filters.append(Offender.NationalID == numeric_val)
         query = query.filter(or_(*filters))
 
     if verifiable and verifiable.strip():
