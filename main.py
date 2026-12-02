@@ -268,9 +268,18 @@ def get_db():
 
 def log_audit(db: Session, username: str, action: str, table: str, details: str):
     try:
-        log = AuditLog(Username=username or "مجهول", ActionType=action, TargetTable=table, Details=details, Timestamp=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        db.add(log); db.commit()
-    except: pass
+        log = AuditLog(
+            Username=username or "مجهول",
+            ActionType=action,
+            TargetTable=table,
+            Details=details,
+            Timestamp=datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        )
+        db.add(log)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"AuditLog warning: {e}")
 
 def get_current_user_payload(credentials: HTTPAuthorizationCredentials = Depends(security)):
     return decode_access_token(credentials.credentials)
