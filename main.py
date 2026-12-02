@@ -595,59 +595,10 @@ def download_backup(filename: str, token: Optional[str] = Query(None), db: Sessi
 
 # --- محرك البحث الفائق والمحسن ---
 @app.get("/api/cases/search")
-def search_cases(
-    q: Optional[str] = "",
-    var_code: Optional[str] = "",
-    case_no: Optional[str] = "",
-    decision_no: Optional[str] = "",
-    national_id: Optional[str] = "",
-    lat: Optional[str] = "",
-    lon: Optional[str] = "",
-    offender: Optional[str] = "",
-    address: Optional[str] = "",
-    v_type: Optional[str] = "",
-    verifiable: Optional[str] = "",
-    status: Optional[str] = "",
-    district: Optional[str] = "",
-    vtype: Optional[str] = "",
-    year: Optional[str] = "",
-    page: int = Query(1, ge=1),
-    limit: int = Query(50, ge=1, le=500),
-    user_data: dict = Depends(get_current_user_payload),
-    db: Session = Depends(get_db)
-):
-    parsed_year = parse_optional_year(year)
-    query = build_filtered_cases_query(
-        db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
-        national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
-        v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
-    )
-
-    total_count = query.count()
-    results = query.offset((page - 1) * limit).limit(limit).all()
-
-    data = []
-    for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
-        data.append({
-            "CaseID": r_case.CaseID,
-            "SerialNo": r_case.SerialNo or "",
-            "VariableCode": r_case.VariableCode or "-",
-            "VariableDate": r_case.VariableDate or "",
-            "CaseNumber": r_case.CaseNumber or "-",
-            "CaseDate": r_case.CaseDate or "",
-            "DecisionNumber": r_case.DecisionNumber or "-",
-            "DecisionDate": r_case.DecisionDate or "",
-            "year": r_case.year or "",
-            "StopNumber": r_case.StopNumber or "",
-            "AdminNumber": r_case.AdminNumber or "",
-            "AreaSize": r_case.AreaSize or 0.0,
-            "Notes": r_case.Notes or "",
-            "Latitude": r_case.Latitude or "",
-            "Longitude": r_case.Longitude or "",
             "OffenderName": r_off.OffenderName if r_off else "غير مسجل",
-            "OffenderNationalID": str(int(r_off.NationalID)) if r_off and r_off.NationalID and not math.isnan(r_off.NationalID) else "",
+            "OffenderNationalID": format_clean_id(r_off.NationalID) if r_off else "",
             "OffenderAddress": r_off.OffenderAddress if r_off else "",
-            "Phone": str(int(r_off.Phone)) if r_off and r_off.Phone and not math.isnan(r_off.Phone) else "",
+            "Phone": format_clean_id(r_off.Phone) if r_off else "",
             "OffenderNotes": r_off.Notes if r_off else "",
             "StreetName": r_loc.StreetName if r_loc else "",
             "DistrictName": r_loc.DistrictName if r_loc else "",
@@ -690,7 +641,6 @@ def search_cases(
         "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1, 
         "data": data
     }
-
 # --- مسارات الإضافة والتعديل والأرشيف والتصدير المحسّنة ---
 @app.post("/api/cases")
 def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
