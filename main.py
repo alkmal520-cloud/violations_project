@@ -127,6 +127,20 @@ engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True, pool_size=20
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+def format_clean_id(val):
+    if val is None or val == "":
+        return ""
+    if isinstance(val, float):
+        if math.isnan(val):
+            return ""
+        return str(int(val))
+    s = str(val).strip()
+    if s.lower() in ("nan", "none", "null"):
+        return ""
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
 # --- النماذج والجداول السيادية ---
 class User(Base):
     __tablename__ = "tbl_users"
@@ -170,9 +184,9 @@ class Offender(Base):
     OffenderID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
     CaseID = Column(BigInteger, nullable=True)
     OffenderName = Column(Text, index=True, nullable=True)
-    NationalID = Column(Float, index=True, nullable=True)
+    NationalID = Column(Text, index=True, nullable=True)
     OffenderAddress = Column(Text, nullable=True)
-    Phone = Column(Float, nullable=True)
+    Phone = Column(Text, nullable=True)
     Notes = Column(Text, nullable=True)
 
 class Location(Base):
