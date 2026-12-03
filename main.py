@@ -35,49 +35,34 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 
 # --- تسجيل خط عربي لمنع ظاهرة المربعات السوداء (متوافق مع Windows والسحابة والمشروع) ---
-ARABIC_FONT_NAME = "Helvetica"
+ARABIC_FONT_NAME = 'Helvetica'
 _BASE_DIR_CHECK = os.path.dirname(os.path.abspath(__file__))
-
 candidate_fonts = [
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Amiri-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Cairo-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoSansArabic-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "Amiri-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "NotoNaskhArabic-Regular.ttf"),
     r"C:\Windows\Fonts\arial.ttf",
     r"C:\Windows\Fonts\tahoma.ttf",
     r"C:\Windows\Fonts\tradbdo.ttf",
     "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansArabic-UI-Regular.ttf",
     "/usr/share/fonts/truetype/fonts-arabeyes/ae_AlMohanad.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ]
-
 for font_path in candidate_fonts:
     if os.path.exists(font_path):
         try:
-            pdfmetrics.registerFont(TTFont("ArabicFont", font_path))
-            ARABIC_FONT_NAME = "ArabicFont"
-            print(f"[PDF FONT LOADED]: {font_path}")
+            pdfmetrics.registerFont(TTFont('ArabicFont', font_path))
+            ARABIC_FONT_NAME = 'ArabicFont'
             break
-        except Exception as e:
-            print(f"[PDF FONT ERROR] {font_path}: {e}")
+        except Exception:
+            pass
 
-for font_path in candidate_fonts:
-    if os.path.exists(font_path):
-        try:
-            pdfmetrics.registerFont(TTFont("ArabicFont", font_path))
-            ARABIC_FONT_NAME = "ArabicFont"
-            print(f"[PDF FONT LOADED]: {font_path}")
-            break
-        except Exception as e:
-            print(f"[PDF FONT ERROR] {font_path}: {e}")
-
-if not ARABIC_FONT_NAME:
-    ARABIC_FONT_NAME = "Helvetica"
-    print("[PDF FONT WARNING]: لم يتم العثور على خط عربي صالح؛ سيتم استخدام Helvetica")
+_ARABIC_CHAR_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]')
 
 def ar_text(text):
     if text is None:
@@ -1477,68 +1462,66 @@ def export_pdf(
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
-    try:
-        parsed_year = parse_optional_year(year)
-        query = build_filtered_cases_query(
-            db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
-            national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
-            v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
-        )
-        results = query.yield_per(500).all()
+    parsed_year = parse_optional_year(year)
+    query = build_filtered_cases_query(
+        db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
+        national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
+        v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
+    )
+    results = query.yield_per(500).all()
 
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20)
-        story = []
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20)
+    story = []
 
-        styles = getSampleStyleSheet()
-        title_style = ParagraphStyle('ArabicTitle', parent=styles['Heading1'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=15, leading=21, textColor=colors.HexColor('#0F172A'))
-        subtitle_style = ParagraphStyle('ArabicSubtitle', parent=styles['Normal'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=13, textColor=colors.HexColor('#475569'))
-        cell_style = ParagraphStyle('ArabicCell', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=8.5, leading=11.5, textColor=colors.HexColor('#1E293B'))
-        header_style = ParagraphStyle('ArabicHeader', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=12, textColor=colors.whitesmoke)
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle('ArabicTitle', parent=styles['Heading1'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=15, leading=21, textColor=colors.HexColor('#0F172A'))
+    subtitle_style = ParagraphStyle('ArabicSubtitle', parent=styles['Normal'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=13, textColor=colors.HexColor('#475569'))
+    cell_style = ParagraphStyle('ArabicCell', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=8.5, leading=11.5, textColor=colors.HexColor('#1E293B'))
+    header_style = ParagraphStyle('ArabicHeader', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=12, textColor=colors.whitesmoke)
 
-        story.append(Paragraph(ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة"), title_style))
-        story.append(Paragraph(ar_text(f"تاريخ الإصدار: {datetime.now().strftime('%Y-%m-%d %H:%M')}"), subtitle_style))
-        story.append(Spacer(1, 12))
+    story.append(Paragraph(ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة"), title_style))
+    story.append(Paragraph(ar_text(f"تاريخ الإصدار: {datetime.now().strftime('%Y-%m-%d %H:%M')}"), subtitle_style))
+    story.append(Spacer(1, 12))
 
-        raw_headers = ["حالة التنفيذ", "السنة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
-        headers = [Paragraph(ar_text(h), header_style) for h in raw_headers]
-        table_data = [headers]
+    raw_headers = ["حالة التنفيذ", "السنة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
+    headers = [Paragraph(ar_text(h), header_style) for h in raw_headers]
 
-        for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-            address_text = (r_loc.FullAddress if r_loc and r_loc.FullAddress else (r_off.OffenderAddress if r_off else '-'))
-            row = [
-                Paragraph(ar_text(r_exec.ExecutionStatusName if r_exec else 'تنفيذ جزئي'), cell_style),
-                Paragraph(ar_text(str(r_case.year) if r_case and r_case.year else '-'), cell_style),
-                Paragraph(ar_text(r_case.DecisionNumber or '-'), cell_style),
-                Paragraph(ar_text(address_text), cell_style),
-                Paragraph(ar_text(r_off.OffenderName if r_off else 'غير مسجل'), cell_style),
-                Paragraph(ar_text(r_case.CaseNumber or '-'), cell_style),
-                Paragraph(ar_text(r_case.VariableCode or '-'), cell_style),
-                Paragraph(ar_text(str(idx)), cell_style)
-            ]
-            table_data.append(row)
+    table_data = [headers]
 
-        t = Table(table_data, colWidths=[92, 48, 82, 232, 152, 85, 85, 32], repeatRows=1)
-        t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0F172A')),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 7),
-            ('TOPPADDING', (0, 0), (-1, 0), 7),
-            ('LEFTPADDING', (0, 0), (-1, -1), 5),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 5),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.HexColor('#FFFFFF'), colors.HexColor('#F8FAFC')]),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
-        ]))
+    for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
+        address_text = (r_loc.FullAddress if r_loc and r_loc.FullAddress else (r_off.OffenderAddress if r_off else '-'))
+        row = [
+            Paragraph(ar_text(r_exec.ExecutionStatusName if r_exec else 'تنفيذ جزئي'), cell_style),
+            Paragraph(ar_text(str(r_case.year) if r_case and r_case.year else '-'), cell_style),
+            Paragraph(ar_text(r_case.DecisionNumber or '-'), cell_style),
+            Paragraph(ar_text(address_text), cell_style),
+            Paragraph(ar_text(r_off.OffenderName if r_off else 'غير مسجل'), cell_style),
+            Paragraph(ar_text(r_case.CaseNumber or '-'), cell_style),
+            Paragraph(ar_text(r_case.VariableCode or '-'), cell_style),
+            Paragraph(ar_text(str(idx)), cell_style)
+        ]
+        table_data.append(row)
 
-        story.append(t)
-        doc.build(story)
-        buffer.seek(0)
-        filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.pdf"
-        headers_res = {"Content-Disposition": f'attachment; filename="{filename}"'}
-        return StreamingResponse(buffer, headers=headers_res, media_type="application/pdf")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"خطأ أثناء توليد ملف PDF: {str(e)}")
+    t = Table(table_data, colWidths=[92, 48, 82, 232, 152, 85, 85, 32], repeatRows=1)
+    t.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0F172A')),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 7),
+        ('TOPPADDING', (0, 0), (-1, 0), 7),
+        ('LEFTPADDING', (0, 0), (-1, -1), 5),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.HexColor('#FFFFFF'), colors.HexColor('#F8FAFC')]),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
+    ]))
+
+    story.append(t)
+    doc.build(story)
+    buffer.seek(0)
+    filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.pdf"
+    headers_res = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return StreamingResponse(buffer, headers=headers_res, media_type="application/pdf")
 
 @app.get("/api/cases/export-kml")
 def export_kml(
