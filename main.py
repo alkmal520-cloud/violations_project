@@ -76,6 +76,43 @@ def parse_optional_year(val) -> Optional[int]:
     except Exception:
         return None
 
+def parse_optional_float(val) -> Optional[float]:
+    if val is None or val == "":
+        return None
+    if isinstance(val, (int, float)):
+        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+            return None
+        return float(val)
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "null"):
+        return None
+    try:
+        fval = float(s)
+        if math.isnan(fval) or math.isinf(fval):
+            return None
+        return fval
+    except Exception:
+        return None
+
+def parse_optional_int(val) -> Optional[int]:
+    if val is None or val == "":
+        return None
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        if math.isnan(val) or math.isinf(val):
+            return None
+        return int(val)
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "null"):
+        return None
+    try:
+        return int(float(s))
+    except Exception:
+        return None
+
 def format_clean_id(val):
     if val is None or val == "":
         return ""
@@ -883,8 +920,9 @@ def search_cases(
 def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") == "Viewer": raise HTTPException(status_code=403, detail="غير مسموح")
     try:
+        parsed_year = parse_optional_int(payload.year)
         if payload.CaseNumber and payload.CaseNumber.strip() and payload.CaseNumber != "-":
-            existing_case = db.query(Case).filter(Case.CaseNumber == payload.CaseNumber.strip(), Case.year == payload.year).first()
+            existing_case = db.query(Case).filter(Case.CaseNumber == payload.CaseNumber.strip(), Case.year == parsed_year).first()
             if existing_case:
                 return {"status": "error", "message": f"عذراً، رقم المحضر ({payload.CaseNumber}) لنفس السنة مسجل مسبقاً ولا يمكن تكراره لنفس السنة!"}
 
@@ -892,11 +930,20 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
         clean_phone = format_clean_id(payload.Phone) or None
 
         new_case = Case(
-            SerialNo=payload.SerialNo, VariableCode=payload.VariableCode or None, VariableDate=payload.VariableDate or None,
-            CaseNumber=payload.CaseNumber or None, CaseDate=payload.CaseDate or None, year=payload.year,
-            StopNumber=payload.StopNumber or None, AdminNumber=payload.AdminNumber or None, DecisionNumber=payload.DecisionNumber or None,
-            DecisionDate=payload.DecisionDate or None, AreaSize=payload.AreaSize, Notes=payload.Notes or None,
-            Latitude=payload.Latitude or None, Longitude=payload.Longitude or None
+            SerialNo=parse_optional_int(payload.SerialNo),
+            VariableCode=payload.VariableCode or None,
+            VariableDate=payload.VariableDate or None,
+            CaseNumber=payload.CaseNumber or None,
+            CaseDate=payload.CaseDate or None,
+            year=parsed_year,
+            StopNumber=payload.StopNumber or None,
+            AdminNumber=payload.AdminNumber or None,
+            DecisionNumber=payload.DecisionNumber or None,
+            DecisionDate=payload.DecisionDate or None,
+            AreaSize=parse_optional_float(payload.AreaSize),
+            Notes=payload.Notes or None,
+            Latitude=payload.Latitude or None,
+            Longitude=payload.Longitude or None
         )
         db.add(new_case); db.flush()
         cid = new_case.CaseID
@@ -912,11 +959,31 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
             procedure=payload.procedure or None,
             ExecutionDate=payload.ExecutionDate or None,
             ExecutionLevel=payload.ExecutionLevel or None,
-            IsClosed=payload.IsClosed if payload.IsClosed is not None else False,
+            IsClosed=bool(payload.IsClosed) if payload.IsClosed is not None else False,
             Notes=payload.ExecNotes or None
         ))
-        db.add(Judgement(CaseID=cid, HasAppeal=payload.HasAppeal, CourtDecision=payload.CourtDecision or None, CourtDecisionDate=payload.CourtDecisionDate, DeputyGovernorDecision=payload.DeputyGovernorDecision, DateDeputyGovernorDecision=payload.DateDeputyGovernorDecision, FinalJudgement=payload.FinalJudgement, FinalJudgementDate=payload.FinalJudgementDate, TheFine=payload.TheFine, NonExecutionNumber=payload.NonExecutionNumber, DepartmentIssueDate=payload.DepartmentIssueDate, FelonyNumber=payload.FelonyNumber, Notes=payload.JudgementNotes or None))
-        db.add(Reconciliation(CaseID=cid, ReconciliationNumber=payload.ReconciliationNumber or None, ReconciliationDate=payload.ReconciliationDate or None, FineAmount=payload.FineAmount, Notes=payload.ReconNotes or None))
+        db.add(Judgement(
+            CaseID=cid,
+            HasAppeal=bool(payload.HasAppeal) if payload.HasAppeal is not None else False,
+            CourtDecision=payload.CourtDecision or None,
+            CourtDecisionDate=parse_optional_float(payload.CourtDecisionDate),
+            DeputyGovernorDecision=parse_optional_int(payload.DeputyGovernorDecision),
+            DateDeputyGovernorDecision=parse_optional_float(payload.DateDeputyGovernorDecision),
+            FinalJudgement=parse_optional_float(payload.FinalJudgement),
+            FinalJudgementDate=parse_optional_float(payload.FinalJudgementDate),
+            TheFine=parse_optional_float(payload.TheFine),
+            NonExecutionNumber=parse_optional_int(payload.NonExecutionNumber),
+            DepartmentIssueDate=parse_optional_float(payload.DepartmentIssueDate),
+            FelonyNumber=parse_optional_float(payload.FelonyNumber),
+            Notes=payload.JudgementNotes or None
+        ))
+        db.add(Reconciliation(
+            CaseID=cid,
+            ReconciliationNumber=payload.ReconciliationNumber or None,
+            ReconciliationDate=payload.ReconciliationDate or None,
+            FineAmount=parse_optional_float(payload.FineAmount),
+            Notes=payload.ReconNotes or None
+        ))
         db.add(ViolationType(CaseID=cid, ViolationTypeName=payload.ViolationTypeName or None, ViolationDescription=payload.ViolationDescription or None))
 
         db.commit()
@@ -927,37 +994,84 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
         return {"status": "error", "message": str(e)}
 
 @app.put("/api/cases/{case_id}")
-def update_case(case_id: int, payload: CaseFullPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
-    if user_data.get("role") == "Viewer": raise HTTPException(status_code=403, detail="غير مسموح")
+def update_case(
+    case_id: int,
+    payload: CaseFullPayload,
+    user_data: dict = Depends(get_current_user_payload),
+    db: Session = Depends(get_db),
+):
+    if user_data.get("role") == "Viewer":
+        raise HTTPException(status_code=403, detail="غير مسموح")
     try:
         c = db.query(Case).filter(Case.CaseID == case_id).first()
-        if not c: raise HTTPException(status_code=404, detail="غير موجود")
-        c.SerialNo = payload.SerialNo; c.VariableCode = payload.VariableCode or None; c.VariableDate = payload.VariableDate or None
-        c.CaseNumber = payload.CaseNumber or None; c.CaseDate = payload.CaseDate or None; c.year = payload.year
-        c.StopNumber = payload.StopNumber or None; c.AdminNumber = payload.AdminNumber or None; c.DecisionNumber = payload.DecisionNumber or None
-        c.DecisionDate = payload.DecisionDate or None; c.AreaSize = payload.AreaSize; c.Notes = payload.Notes or None
-        c.Latitude = payload.Latitude or None; c.Longitude = payload.Longitude or None
+        if not c:
+            raise HTTPException(status_code=404, detail="غير موجود")
+
+        c.SerialNo = parse_optional_int(payload.SerialNo)
+        c.VariableCode = payload.VariableCode or None
+        c.VariableDate = payload.VariableDate or None
+        c.CaseNumber = payload.CaseNumber or None
+        c.CaseDate = payload.CaseDate or None
+        c.year = parse_optional_int(payload.year)
+        c.StopNumber = payload.StopNumber or None
+        c.AdminNumber = payload.AdminNumber or None
+        c.DecisionNumber = payload.DecisionNumber or None
+        c.DecisionDate = payload.DecisionDate or None
+        c.AreaSize = parse_optional_float(payload.AreaSize)
+        c.Notes = payload.Notes or None
+        c.Latitude = payload.Latitude or None
+        c.Longitude = payload.Longitude or None
 
         clean_nid = format_clean_id(payload.OffenderNationalID) or None
         clean_phone = format_clean_id(payload.Phone) or None
 
         off = db.query(Offender).filter(Offender.CaseID == case_id).first()
         if off:
-            off.OffenderName = payload.OffenderName or None; off.NationalID = clean_nid
-            off.OffenderAddress = payload.OffenderAddress or None; off.Phone = clean_phone; off.Notes = payload.OffenderNotes or None
+            off.OffenderName = payload.OffenderName or None
+            off.NationalID = clean_nid
+            off.OffenderAddress = payload.OffenderAddress or None
+            off.Phone = clean_phone
+            off.Notes = payload.OffenderNotes or None
         else:
-            db.add(Offender(CaseID=case_id, OffenderName=payload.OffenderName or None, NationalID=clean_nid, OffenderAddress=payload.OffenderAddress or None, Phone=clean_phone, Notes=payload.OffenderNotes or None))
+            db.add(
+                Offender(
+                    CaseID=case_id,
+                    OffenderName=payload.OffenderName or None,
+                    NationalID=clean_nid,
+                    OffenderAddress=payload.OffenderAddress or None,
+                    Phone=clean_phone,
+                    Notes=payload.OffenderNotes or None,
+                )
+            )
 
         loc = db.query(Location).filter(Location.CaseID == case_id).first()
         if loc:
-            loc.StreetName = payload.StreetName or None; loc.DistrictName = payload.DistrictName or None
-            loc.FullAddress = payload.FullAddress or None; loc.Landmark = payload.Landmark or None
+            loc.StreetName = payload.StreetName or None
+            loc.DistrictName = payload.DistrictName or None
+            loc.FullAddress = payload.FullAddress or None
+            loc.Landmark = payload.Landmark or None
         else:
-            db.add(Location(CaseID=case_id, StreetName=payload.StreetName or None, DistrictName=payload.DistrictName or None, FullAddress=payload.FullAddress or None, Landmark=payload.Landmark or None))
+            db.add(
+                Location(
+                    CaseID=case_id,
+                    StreetName=payload.StreetName or None,
+                    DistrictName=payload.DistrictName or None,
+                    FullAddress=payload.FullAddress or None,
+                    Landmark=payload.Landmark or None,
+                )
+            )
 
         ex = db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).first()
-        inability_num = (payload.InabilityReportNumber or None) if payload.VerifiableState == "محضر تعذر" else None
-        inability_dt = parse_optional_date(payload.InabilityReportDate) if payload.VerifiableState == "محضر تعذر" else None
+        inability_num = (
+            (payload.InabilityReportNumber or None)
+            if payload.VerifiableState == "محضر تعذر"
+            else None
+        )
+        inability_dt = (
+            parse_optional_date(payload.InabilityReportDate)
+            if payload.VerifiableState == "محضر تعذر"
+            else None
+        )
         if ex:
             ex.ExecutionStatusName = payload.ExecutionStatusName or "تنفيذ جزئي"
             ex.VerifiableState = payload.VerifiableState or "لم يتم الرفع"
@@ -966,47 +1080,76 @@ def update_case(case_id: int, payload: CaseFullPayload, user_data: dict = Depend
             ex.procedure = payload.procedure or None
             ex.ExecutionDate = payload.ExecutionDate or None
             ex.ExecutionLevel = payload.ExecutionLevel or None
-            ex.IsClosed = payload.IsClosed if payload.IsClosed is not None else False
+            ex.IsClosed = bool(payload.IsClosed) if payload.IsClosed is not None else False
             ex.Notes = payload.ExecNotes or None
         else:
-            db.add(ExecutionStatus(
-                CaseID=case_id,
-                ExecutionStatusName=payload.ExecutionStatusName or "تنفيذ جزئي",
-                VerifiableState=payload.VerifiableState or "لم يتم الرفع",
-                InabilityReportNumber=inability_num,
-                InabilityReportDate=inability_dt,
-                procedure=payload.procedure or None,
-                ExecutionDate=payload.ExecutionDate or None,
-                ExecutionLevel=payload.ExecutionLevel or None,
-                IsClosed=payload.IsClosed if payload.IsClosed is not None else False,
-                Notes=payload.ExecNotes or None
-            ))
+            db.add(
+                ExecutionStatus(
+                    CaseID=case_id,
+                    ExecutionStatusName=payload.ExecutionStatusName or "تنفيذ جزئي",
+                    VerifiableState=payload.VerifiableState or "لم يتم الرفع",
+                    InabilityReportNumber=inability_num,
+                    InabilityReportDate=inability_dt,
+                    procedure=payload.procedure or None,
+                    ExecutionDate=payload.ExecutionDate or None,
+                    ExecutionLevel=payload.ExecutionLevel or None,
+                    IsClosed=bool(payload.IsClosed) if payload.IsClosed is not None else False,
+                    Notes=payload.ExecNotes or None,
+                )
+            )
 
         jd = db.query(Judgement).filter(Judgement.CaseID == case_id).first()
+        jd_fields = {
+            "HasAppeal": bool(payload.HasAppeal) if payload.HasAppeal is not None else False,
+            "CourtDecision": payload.CourtDecision or None,
+            "CourtDecisionDate": parse_optional_float(payload.CourtDecisionDate),
+            "DeputyGovernorDecision": parse_optional_int(payload.DeputyGovernorDecision),
+            "DateDeputyGovernorDecision": parse_optional_float(payload.DateDeputyGovernorDecision),
+            "FinalJudgement": parse_optional_float(payload.FinalJudgement),
+            "FinalJudgementDate": parse_optional_float(payload.FinalJudgementDate),
+            "TheFine": parse_optional_float(payload.TheFine),
+            "NonExecutionNumber": parse_optional_int(payload.NonExecutionNumber),
+            "DepartmentIssueDate": parse_optional_float(payload.DepartmentIssueDate),
+            "FelonyNumber": parse_optional_float(payload.FelonyNumber),
+            "Notes": payload.JudgementNotes or None,
+        }
         if jd:
-            jd.HasAppeal = payload.HasAppeal; jd.CourtDecision = payload.CourtDecision or None; jd.CourtDecisionDate = payload.CourtDecisionDate
-            jd.DeputyGovernorDecision = payload.DeputyGovernorDecision; jd.DateDeputyGovernorDecision = payload.DateDeputyGovernorDecision
-            jd.FinalJudgement = payload.FinalJudgement; jd.FinalJudgementDate = payload.FinalJudgementDate; jd.TheFine = payload.TheFine
-            jd.NonExecutionNumber = payload.NonExecutionNumber; jd.DepartmentIssueDate = payload.DepartmentIssueDate; jd.FelonyNumber = payload.FelonyNumber; jd.Notes = payload.JudgementNotes or None
+            for k, v in jd_fields.items():
+                setattr(jd, k, v)
         else:
-            db.add(Judgement(CaseID=case_id, HasAppeal=payload.HasAppeal, CourtDecision=payload.CourtDecision or None, CourtDecisionDate=payload.CourtDecisionDate, DeputyGovernorDecision=payload.DeputyGovernorDecision, DateDeputyGovernorDecision=payload.DateDeputyGovernorDecision, FinalJudgement=payload.FinalJudgement, FinalJudgementDate=payload.FinalJudgementDate, TheFine=payload.TheFine, NonExecutionNumber=payload.NonExecutionNumber, DepartmentIssueDate=payload.DepartmentIssueDate, FelonyNumber=payload.FelonyNumber, Notes=payload.JudgementNotes or None))
+            db.add(Judgement(CaseID=case_id, **jd_fields))
 
         rc = db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).first()
+        rc_fields = {
+            "ReconciliationNumber": payload.ReconciliationNumber or None,
+            "ReconciliationDate": payload.ReconciliationDate or None,
+            "FineAmount": parse_optional_float(payload.FineAmount),
+            "Notes": payload.ReconNotes or None,
+        }
         if rc:
-            rc.ReconciliationNumber = payload.ReconciliationNumber or None; rc.ReconciliationDate = payload.ReconciliationDate or None
-            rc.FineAmount = payload.FineAmount; rc.Notes = payload.ReconNotes or None
+            for k, v in rc_fields.items():
+                setattr(rc, k, v)
         else:
-            db.add(Reconciliation(CaseID=case_id, ReconciliationNumber=payload.ReconciliationNumber or None, ReconciliationDate=payload.ReconciliationDate or None, FineAmount=payload.FineAmount, Notes=payload.ReconNotes or None))
+            db.add(Reconciliation(CaseID=case_id, **rc_fields))
 
         vt = db.query(ViolationType).filter(ViolationType.CaseID == case_id).first()
         if vt:
-            vt.ViolationTypeName = payload.ViolationTypeName or None; vt.ViolationDescription = payload.ViolationDescription or None
+            vt.ViolationTypeName = payload.ViolationTypeName or None
+            vt.ViolationDescription = payload.ViolationDescription or None
         else:
-            db.add(ViolationType(CaseID=case_id, ViolationTypeName=payload.ViolationTypeName or None, ViolationDescription=payload.ViolationDescription or None))
+            db.add(
+                ViolationType(
+                    CaseID=case_id,
+                    ViolationTypeName=payload.ViolationTypeName or None,
+                    ViolationDescription=payload.ViolationDescription or None,
+                )
+            )
 
         db.commit()
         log_audit(db, user_data.get("sub"), "UPDATE", "tbl_cases", f"تعديل المحضر ID: {case_id}")
         return {"status": "success", "message": "تم تعديل بيانات المحضر بنجاح"}
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         return {"status": "error", "message": str(e)}
