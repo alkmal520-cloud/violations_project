@@ -2297,10 +2297,15 @@ updateMapMarkers() {
 
                     const pinIcon = L.divIcon({
                         className: 'custom-svg-pin',
-                        html: '<svg width="30" height="38" viewBox="0 0 30 38" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M15 2C8.92 2 4 6.92 4 13C4 21.25 15 35 15 35C15 35 26 21.25 26 13C26 6.92 21.08 2 15 2Z" fill="#10b981" stroke="#ffffff" stroke-width="2"/><circle cx="15" cy="13" r="4.5" fill="#ffffff"/></svg>',
-                        iconSize: [30, 38],
-                        iconAnchor: [15, 36],
-                        popupAnchor: [0, -34]
+                        html: `
+                            <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
+                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+                                <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
+                            </svg>
+                        `,
+                        iconSize: [28, 36],
+                        iconAnchor: [14, 35],
+                        popupAnchor: [0, -32]
                     });
 
                     this.tableData.forEach(row => {
