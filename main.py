@@ -33,11 +33,21 @@ from reportlab.pdfbase.ttfonts import TTFont
 import arabic_reshaper
 from bidi.algorithm import get_display
 
-# --- تسجيل خط عربي لمنع ظاهرة المربعات السوداء (متوافق مع Windows والسحابة) ---
+# --- تسجيل خط عربي لمنع ظاهرة المربعات السوداء (متوافق مع Windows والسحابة والمشروع) ---
 ARABIC_FONT_NAME = 'Helvetica'
+_BASE_DIR_CHECK = os.path.dirname(os.path.abspath(__file__))
 candidate_fonts = [
+    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Amiri-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "fonts", "Amiri-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "fonts", "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "fonts", "NotoNaskhArabic-Regular.ttf"),
     r"C:\Windows\Fonts\arial.ttf",
     r"C:\Windows\Fonts\tahoma.ttf",
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/fonts-arabeyes/ae_AlMohanad.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ]
@@ -1302,30 +1312,32 @@ def export_excel(
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
     results = query.yield_per(500).all()
-    
+
     headers = [
-        "م", "معرف السجل", "مسلسل", "كود المتغير", "تاريخ المتغير", 
-        "رقم المحضر", "تاريخ المحضر", "السنة", "رقم الإيقاف", "الرقم الإداري", 
-        "رقم القرار", "تاريخ القرار", "المساحة", "ملاحظات المحضر", "خط العرض", 
-        "خط الطول", "اسم المخالف", "الرقم القومي", "عنوان المخالف", "رقم الهاتف", 
+        "م", "معرف السجل", "مسلسل", "كود المتغير", "تاريخ المتغير",
+        "رقم المحضر", "تاريخ المحضر", "السنة", "رقم الإيقاف", "الرقم الإداري",
+        "رقم القرار", "تاريخ القرار", "المساحة", "ملاحظات المحضر", "خط العرض",
+        "خط الطول", "اسم المخالف", "الرقم القومي", "عنوان المخالف", "رقم الهاتف",
         "الشارع", "المنطقة / الحي", "العنوان التفصيلي", "حالة التنفيذ", "حالة المتغير",
         "رقم محضر التعذر", "تاريخ التعذر", "الإجراء المتخذ", "تاريخ التنفيذ",
         "نوع المخالفة", "وصف المخالفة"
     ]
-    
+
     wb = openpyxl.Workbook(write_only=True)
     ws = wb.create_sheet(title="تقرير المحاضر والمخالفات")
     ws.views.sheetView[0].rightToLeft = True
-    
-    header_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
-    header_font = Font(name="Arial", size=11, bold=True, color="000000")
+
+    header_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
+    even_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+    odd_fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
     thin_border = Border(
-        left=Side(style='thin', color='A0AEC0'), 
-        right=Side(style='thin', color='A0AEC0'), 
-        top=Side(style='thin', color='A0AEC0'), 
-        bottom=Side(style='thin', color='A0AEC0')
+        left=Side(style='thin', color='CBD5E1'),
+        right=Side(style='thin', color='CBD5E1'),
+        top=Side(style='thin', color='CBD5E1'),
+        bottom=Side(style='thin', color='CBD5E1')
     )
-    
+
     header_cells = []
     for h_text in headers:
         c = openpyxl.cell.WriteOnlyCell(ws, value=h_text)
@@ -1335,13 +1347,21 @@ def export_excel(
         c.border = thin_border
         header_cells.append(c)
     ws.append(header_cells)
-    
-    row_font = Font(name="Arial", size=10, color="000000")
-    col_widths = {idx + 1: max(len(h) + 4, 13) for idx, h in enumerate(headers)}
+
+    row_font = Font(name="Arial", size=10, color="0F172A")
+    col_widths = {idx + 1: max(len(h) + 5, 13) for idx, h in enumerate(headers)}
+    col_widths[1] = 7
+    col_widths[8] = 10
+    col_widths[14] = 30
+    col_widths[17] = 26
+    col_widths[18] = 20
+    col_widths[23] = 32
+    col_widths[31] = 30
 
     for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
         nat_id_str = format_clean_id(r_off.NationalID) if r_off else ""
         phone_str = format_clean_id(r_off.Phone) if r_off else ""
+        current_fill = even_fill if idx % 2 == 0 else odd_fill
 
         row_values = [
             idx,
@@ -1376,13 +1396,14 @@ def export_excel(
             r_vtype.ViolationTypeName if r_vtype else "",
             r_vtype.ViolationDescription if r_vtype else ""
         ]
-        
+
         row_cells = []
         for col_idx, val in enumerate(row_values, 1):
             c = openpyxl.cell.WriteOnlyCell(ws, value=val)
             c.font = row_font
+            c.fill = current_fill
             c.border = thin_border
-            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=(col_idx in (14, 17, 19, 23, 31)))
             if headers[col_idx - 1] in ["الرقم القومي", "رقم الهاتف"]:
                 c.number_format = '@'
             if idx <= 200:
@@ -1394,11 +1415,11 @@ def export_excel(
 
     for col_idx, width in col_widths.items():
         ws.column_dimensions[get_column_letter(col_idx)].width = width
-        
+
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
-    
+
     headers_res = {
         "Content-Disposition": f"attachment; filename=Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     }
@@ -1433,21 +1454,22 @@ def export_pdf(
     results = query.yield_per(500).all()
 
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=20, leftMargin=20, topMargin=20, bottomMargin=20)
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20)
     story = []
 
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle('ArabicTitle', parent=styles['Heading1'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=16, leading=20)
-    cell_style = ParagraphStyle('ArabicCell', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=8, leading=10)
-    header_style = ParagraphStyle('ArabicHeader', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=11, textColor=colors.whitesmoke)
-    
-    title_text = ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة")
-    story.append(Paragraph(title_text, title_style))
-    story.append(Spacer(1, 15))
+    title_style = ParagraphStyle('ArabicTitle', parent=styles['Heading1'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=15, leading=21, textColor=colors.HexColor('#0F172A'))
+    subtitle_style = ParagraphStyle('ArabicSubtitle', parent=styles['Normal'], fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=13, textColor=colors.HexColor('#475569'))
+    cell_style = ParagraphStyle('ArabicCell', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=8.5, leading=11.5, textColor=colors.HexColor('#1E293B'))
+    header_style = ParagraphStyle('ArabicHeader', fontName=ARABIC_FONT_NAME, alignment=1, fontSize=9, leading=12, textColor=colors.whitesmoke)
+
+    story.append(Paragraph(ar_text("تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة"), title_style))
+    story.append(Paragraph(ar_text(f"تاريخ الإصدار: {datetime.now().strftime('%Y-%m-%d %H:%M')}"), subtitle_style))
+    story.append(Spacer(1, 12))
 
     raw_headers = ["حالة التنفيذ", "السنة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
     headers = [Paragraph(ar_text(h), header_style) for h in raw_headers]
-    
+
     table_data = [headers]
 
     for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
@@ -1464,15 +1486,17 @@ def export_pdf(
         ]
         table_data.append(row)
 
-    t = Table(table_data, colWidths=[90, 50, 80, 220, 150, 85, 85, 30], repeatRows=1)
+    t = Table(table_data, colWidths=[92, 48, 82, 232, 152, 85, 85, 32], repeatRows=1)
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0F172A')),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
-        ('TOPPADDING', (0, 0), (-1, 0), 6),
-        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#F8FAFC')),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#94A3B8')),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 7),
+        ('TOPPADDING', (0, 0), (-1, 0), 7),
+        ('LEFTPADDING', (0, 0), (-1, -1), 5),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.HexColor('#FFFFFF'), colors.HexColor('#F8FAFC')]),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
     ]))
 
     story.append(t)
@@ -1545,6 +1569,8 @@ def serve_dashboard():
     <style>
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
         #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+        .custom-svg-pin { background: transparent !important; border: none !important; transition: transform 0.18s ease; }
+        .custom-svg-pin:hover { transform: scale(1.12); z-index: 600 !important; }
         [x-cloak] { display: none !important; }
     </style>
 </head>
@@ -1639,17 +1665,24 @@ def serve_dashboard():
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-1 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-2">
-                    <h3 class="text-sm font-bold text-slate-300"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ</h3>
-                    <button x-show="statusFilter" @click="statusFilter=''; loadData(1);" class="text-xs text-rose-400 hover:underline cursor-pointer">إلغاء الفلتر</button>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">انقر على أي شريحة لتصفية الجدول والخريطة</p>
+                    </div>
+                    <button x-show="statusFilter" @click="statusFilter=''; loadData(1); loadStats();" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
-                <div class="relative w-full h-[240px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
+                <div class="relative w-full h-[250px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
             <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-2 flex flex-col justify-between">
-                <div class="flex justify-between items-center mb-3">
-                    <h3 class="text-sm font-bold text-slate-300"><i class="fa-solid fa-satellite text-emerald-400"></i> الخريطة الفضائية الحية</h3>
-                    <div class="flex gap-2">
-                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white': currentLayer==='satellite', 'bg-slate-700 text-slate-300': currentLayer!=='satellite'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
-                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white': currentLayer==='streets', 'bg-slate-700 text-slate-300': currentLayer!=='streets'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
+                <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <h3 class="text-sm font-bold text-slate-200"><i class="fa-solid fa-satellite text-emerald-400"></i> الخريطة الفضائية الحية</h3>
+                        <span class="bg-slate-900/90 border border-slate-700 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
+                    </div>
+                    <div class="flex gap-2 items-center flex-wrap">
+                        <button @click="fitAllVisiblePins()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="توسيط جميع الدبابيس الظاهرة">توسيط الدبابيس 🎯</button>
+                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-700 text-slate-300': currentLayer!=='satellite'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
+                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-700 text-slate-300': currentLayer!=='streets'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
                     </div>
                 </div>
                 <div id="map" class="relative bg-slate-950 border border-slate-700/80 flex items-center justify-center">
@@ -1744,7 +1777,7 @@ def serve_dashboard():
                 </div>
                 <div class="flex items-center gap-2">
                     <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="loadData(1)" placeholder="السنة" class="w-24 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
-                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
+                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
         </div>
@@ -1769,7 +1802,7 @@ def serve_dashboard():
                     </thead>
                     <tbody class="divide-y divide-slate-700/50 text-sm">
                         <template x-for="(row, index) in tableData" :key="row.CaseID">
-                            <tr class="hover:bg-slate-700/30 transition">
+                            <tr :class="selectedCaseId === row.CaseID ? 'bg-blue-950/50 ring-1 ring-inset ring-blue-500/40' : 'hover:bg-slate-700/30'" class="transition">
                                 <td class="p-4 text-slate-400" x-text="((currentPage - 1) * 50) + index + 1"></td>
                                 <td class="p-4 font-bold text-amber-400 select-all" x-text="row.VariableCode"></td>
                                 <td class="p-4 font-bold text-blue-400 select-all" x-text="row.CaseNumber"></td>
@@ -2267,9 +2300,9 @@ def serve_dashboard():
                 tableData: [], stats: {}, currentPage: 1, totalPages: 1, totalRecords: 0,
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
-                showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, activeTab: 'cases',
-                isSaving: false,
-                map: null, markersGroup: null, chartInstance: null, currentLayer: 'satellite', satelliteLayer: null, streetsLayer: null, mapOfflineNotice: false,
+                showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
+                isSaving: false, activeMapPinsCount: 0,
+                map: null, markersGroup: null, markersByCaseId: {}, chartInstance: null, currentLayer: 'satellite', satelliteLayer: null, streetsLayer: null, mapOfflineNotice: false,
                 archiveList: [], archiveIndex: 0,
                 auditSummary: {}, auditLogs: [],
                 usersList: [], userEditMode: false, currentUserId: null,
@@ -2324,7 +2357,11 @@ def serve_dashboard():
                             this.authToken = data.access_token;
                             this.currentUser = data.username;
                             this.currentRole = data.role;
-                            this.initMap(); this.loadStats(); this.loadData(1);
+                            this.$nextTick(() => {
+                                this.initMap();
+                                this.loadStats();
+                                this.loadData(1);
+                            });
                         } else { alert(data.detail || "فشل المصادقة الأمنية"); }
                     } catch(e) { alert("خطأ في الاتصال بالخادم"); }
                 },
@@ -2333,6 +2370,7 @@ def serve_dashboard():
                     this.currentUser = '';
                     this.currentRole = '';
                     this.authToken = '';
+                    this.selectedCaseId = null;
                     this.loginForm = { username: '', password: '' };
                 },
                 async openOffenderFolder() {
@@ -2448,9 +2486,13 @@ def serve_dashboard():
                     } catch(e) { alert("تعذر جلب سجل التدقيق"); }
                 },
                 initMap() {
-                    if(this.map || typeof L === 'undefined') return;
+                    if(typeof L === 'undefined') return;
+                    if(this.map) {
+                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 150);
+                        return;
+                    }
                     try {
-                        this.map = L.map('map', { zoomAnimation: false }).setView([26.8206, 30.8025], 6);
+                        this.map = L.map('map', { zoomAnimation: false, preferCanvas: true }).setView([30.165, 31.345], 12);
                         this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
                         this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OSM' });
                         this.mapOfflineNotice = !navigator.onLine;
@@ -2458,9 +2500,13 @@ def serve_dashboard():
                         this.satelliteLayer.on('tileerror', handleTileError);
                         this.streetsLayer.on('tileerror', handleTileError);
                         window.addEventListener('offline', () => { this.mapOfflineNotice = true; });
-                        window.addEventListener('online', () => { this.mapOfflineNotice = false; });
+                        window.addEventListener('online', () => { this.mapOfflineNotice = false; if(this.map && this.map._loaded) this.map.invalidateSize(); });
+                        this.map.on('zoomend moveend', () => {
+                            if(this.map && this.map._loaded) this.map.invalidateSize({ animate: false });
+                        });
                         this.satelliteLayer.addTo(this.map);
                         this.markersGroup = L.layerGroup().addTo(this.map);
+                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
                     } catch(e) {
                         this.mapOfflineNotice = true;
                     }
@@ -2475,6 +2521,7 @@ def serve_dashboard():
                         if (this.satelliteLayer && this.map.hasLayer(this.satelliteLayer)) this.map.removeLayer(this.satelliteLayer);
                         if (this.streetsLayer && !this.map.hasLayer(this.streetsLayer)) this.streetsLayer.addTo(this.map);
                     }
+                    setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 120);
                 },
                 captureCurrentLocation() {
                     if (navigator.geolocation) {
@@ -2489,64 +2536,110 @@ def serve_dashboard():
                         );
                     } else { alert("GPS غير مدعوم"); }
                 },
-                updateMapMarkers() {
-                    if (!this.markersGroup || !this.map || !this.map._loaded) return;
-                    this.markersGroup.clearLayers();
-                    let validPoints = [];
-
-                    const pinIcon = L.divIcon({
+                getStatusPinColor(statusName) {
+                    const palette = {
+                        'تم التنفيذ': '#10b981',
+                        'تنفيذ كلي': '#059669',
+                        'تنفيذ جزئي': '#3b82f6',
+                        'موقوف': '#f59e0b',
+                        'قيد المراجعة': '#8b5cf6',
+                        'لم يتم التنفيذ': '#f43f5e',
+                        'مأهول': '#06b6d4',
+                        'دراسة امنية': '#ec4899',
+                        'طلب تصالح': '#eab308'
+                    };
+                    return palette[statusName] || '#10b981';
+                },
+                buildPinIcon(statusName, isSelected = false) {
+                    const fill = this.getStatusPinColor(statusName);
+                    const scale = isSelected ? 1.2 : 1;
+                    const strokeWidth = isSelected ? 2.6 : 2;
+                    return L.divIcon({
                         className: 'custom-svg-pin',
                         html: `
-                            <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
-                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+                            <svg width="${Math.round(28 * scale)}" height="${Math.round(36 * scale)}" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55));">
+                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="${fill}" stroke="#ffffff" stroke-width="${strokeWidth}"/>
                                 <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
                             </svg>
                         `,
-                        iconSize: [28, 36],
-                        iconAnchor: [14, 35],
+                        iconSize: [Math.round(28 * scale), Math.round(36 * scale)],
+                        iconAnchor: [Math.round(14 * scale), Math.round(35 * scale)],
                         popupAnchor: [0, -32]
                     });
+                },
+                updateMapMarkers() {
+                    if (!this.map) this.initMap();
+                    if (!this.markersGroup || !this.map || !this.map._loaded) return;
+                    this.markersGroup.clearLayers();
+                    this.markersByCaseId = {};
+                    let validPoints = [];
+                    let self = this;
 
                     this.tableData.forEach(row => {
                         if (row.Latitude && row.Longitude) {
                             let lat = parseFloat(row.Latitude);
                             let lon = parseFloat(row.Longitude);
-                            if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
-                                let marker = L.marker([lat, lon], { icon: pinIcon }).bindPopup(`
-                                    <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px;">
-                                        <b>المخالف:</b> ${row.OffenderName || 'غير مسجل'}<br>
+                            if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+                                let isSelected = self.selectedCaseId === row.CaseID;
+                                let marker = L.marker([lat, lon], { icon: self.buildPinIcon(row.ExecutionStatusName, isSelected) }).bindPopup(`
+                                    <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px; min-width: 195px; line-height: 1.65;">
+                                        <div style="font-weight: 800; color: #0f172a; margin-bottom: 4px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px;">${row.OffenderName || 'غير مسجل'}</div>
                                         <b>المنطقة:</b> ${row.DistrictName || '-'}<br>
                                         <b>نوع المخالفة:</b> ${row.ViolationTypeName || '-'}<br>
                                         <b>الرقم القومي:</b> ${row.OffenderNationalID || '-'}<br>
-                                        <b>محضر:</b> ${row.CaseNumber || '-'}<br>
+                                        <b>محضر:</b> ${row.CaseNumber || '-'} | <b>سنة:</b> ${row.year || '-'}<br>
                                         <b>كود المتغير:</b> ${row.VariableCode}<br>
-                                        <b>الحالة:</b> ${row.ExecutionStatusName}<br>
-                                        <span style="color: #10b981; font-family: monospace;">📌 ${lat}, ${lon}</span>
+                                        <b>الحالة:</b> <span style="font-weight:700;">${row.ExecutionStatusName}</span><br>
+                                        <span style="color: #059669; font-family: monospace; font-size: 11px;">📌 ${lat.toFixed(6)}, ${lon.toFixed(6)}</span>
                                     </div>
                                 `);
+                                marker.on('click', () => {
+                                    self.selectedCaseId = row.CaseID;
+                                });
                                 this.markersGroup.addLayer(marker);
+                                this.markersByCaseId[row.CaseID] = marker;
                                 validPoints.push([lat, lon]);
                             }
                         }
                     });
-                    if (validPoints.length > 0) {
+                    this.activeMapPinsCount = validPoints.length;
+                    if (validPoints.length > 0 && !this.selectedCaseId) {
                         let bounds = L.latLngBounds(validPoints);
-                        this.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17, animate: false });
+                        this.map.fitBounds(bounds, { padding: [45, 45], maxZoom: 17, animate: false });
+                    }
+                    setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize({ animate: false }); }, 120);
+                },
+                fitAllVisiblePins() {
+                    if (!this.map || !this.markersGroup || !this.map._loaded) return;
+                    let pts = [];
+                    this.markersGroup.eachLayer(layer => {
+                        if (layer && typeof layer.getLatLng === 'function') {
+                            pts.push(layer.getLatLng());
+                        }
+                    });
+                    if (pts.length > 0) {
+                        this.selectedCaseId = null;
+                        this.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 17, animate: false });
+                        this.map.invalidateSize({ animate: false });
+                    } else {
+                        alert("لا توجد إحداثيات ظاهرة على الخريطة حالياً");
                     }
                 },
                 focusOnMap(row) {
+                    if (!this.map) this.initMap();
                     if (!this.map || !this.markersGroup || !this.map._loaded) { alert("الخريطة غير متاحة حالياً"); return; }
                     if (row.Latitude && row.Longitude) {
                         let lat = parseFloat(row.Latitude);
                         let lon = parseFloat(row.Longitude);
                         if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
-                            this.map.setView([lat, lon], 19, { animate: false });
-                            this.markersGroup.eachLayer(layer => {
-                                if (layer && typeof layer.getLatLng === 'function') {
-                                    let ll = layer.getLatLng();
-                                    if (Math.abs(ll.lat - lat) < 0.00001 && Math.abs(ll.lng - lon) < 0.00001) { layer.openPopup(); }
-                                }
-                            });
+                            this.selectedCaseId = row.CaseID;
+                            this.map.invalidateSize({ animate: false });
+                            this.map.setView([lat, lon], 18, { animate: false });
+                            let targetMarker = this.markersByCaseId[row.CaseID];
+                            if (targetMarker) {
+                                targetMarker.setIcon(this.buildPinIcon(row.ExecutionStatusName, true));
+                                targetMarker.openPopup();
+                            }
                         }
                     } else { alert("لا توجد إحداثيات مسجلة"); }
                 },
@@ -2556,15 +2649,54 @@ def serve_dashboard():
                     if (!ctx) return;
                     let labels = Object.keys(breakdown || {});
                     let values = Object.values(breakdown || {});
+                    const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#f43f5e', '#06b6d4', '#eab308', '#ec4899', '#64748b'];
                     if (this.chartInstance) this.chartInstance.destroy();
                     let self = this;
                     this.chartInstance = new Chart(ctx, {
                         type: 'doughnut',
-                        data: { labels: labels, datasets: [{ data: values, backgroundColor: ['#10b981', '#f43f5e', '#f59e0b', '#3b82f6', '#8b5cf6', '#64748b', '#06b6d4'], borderWidth: 1 }] },
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                data: values,
+                                backgroundColor: labels.map((_, i) => chartColors[i % chartColors.length]),
+                                borderColor: '#1e293b',
+                                borderWidth: 2,
+                                hoverOffset: 8
+                            }]
+                        },
                         options: {
-                            responsive: true, maintainAspectRatio: false,
-                            onClick: (event, elements) => { if (elements.length > 0) { self.statusFilter = labels[elements[0].index]; self.loadData(1); } },
-                            plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { family: 'Cairo', size: 11 } } } }
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            cutout: '58%',
+                            onClick: (event, elements) => {
+                                if (elements.length > 0) {
+                                    const clickedStatus = labels[elements[0].index];
+                                    self.statusFilter = (self.statusFilter === clickedStatus) ? '' : clickedStatus;
+                                    self.selectedCaseId = null;
+                                    self.loadData(1);
+                                }
+                            },
+                            plugins: {
+                                legend: {
+                                    position: 'bottom',
+                                    labels: {
+                                        color: '#e2e8f0',
+                                        boxWidth: 12,
+                                        padding: 12,
+                                        font: { family: 'Cairo', size: 11, weight: '600' }
+                                    }
+                                },
+                                tooltip: {
+                                    backgroundColor: '#0f172a',
+                                    titleColor: '#f8fafc',
+                                    bodyColor: '#cbd5e1',
+                                    borderColor: '#334155',
+                                    borderWidth: 1,
+                                    padding: 10,
+                                    titleFont: { family: 'Cairo', size: 12, weight: 'bold' },
+                                    bodyFont: { family: 'Cairo', size: 11 }
+                                }
+                            }
                         }
                     });
                 },
