@@ -300,9 +300,9 @@ class Reconciliation(Base):
     CaseID = Column(BigInteger, nullable=True)
     ReconciliationNumber = Column(Text, nullable=True)
     ReconciliationDate = Column(Text, nullable=True)
-    FineAmount = Column(Float, nullable=True)
-    NonExecutionNumber = Column(Float, nullable=True)
-    DepartmentIssueDate = Column(Float, nullable=True)
+    FineAmount = Column(Text, nullable=True)
+    NonExecutionNumber = Column(Text, nullable=True)
+    DepartmentIssueDate = Column(Text, nullable=True)
     Notes = Column(Text, nullable=True)
 
 class ViolationType(Base):
@@ -1138,7 +1138,7 @@ def update_case(
             rc_fields = {
                 "ReconciliationNumber": payload.ReconciliationNumber or None,
                 "ReconciliationDate": payload.ReconciliationDate or None,
-                "FineAmount": parse_optional_float(payload.FineAmount),
+                "FineAmount": str(payload.FineAmount).strip() if payload.FineAmount not in (None, "") else None,
                 "Notes": payload.ReconNotes or None,
             }
             if rc:
