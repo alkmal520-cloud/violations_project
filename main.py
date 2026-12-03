@@ -2290,7 +2290,7 @@ def serve_dashboard():
                         );
                     } else { alert("GPS غير مدعوم"); }
                 },
-                updateMapMarkers() {
+               updateMapMarkers() {
                     if (!this.markersGroup || !this.map) return;
                     this.markersGroup.clearLayers();
                     let validPoints = [];
@@ -2299,7 +2299,14 @@ def serve_dashboard():
                             let lat = parseFloat(row.Latitude);
                             let lon = parseFloat(row.Longitude);
                             if (!isNaN(lat) && !isNaN(lon)) {
-                                let marker = L.marker([lat, lon]).bindPopup(`
+                                let marker = L.circleMarker([lat, lon], {
+                                    radius: 7,
+                                    fillColor: '#10b981',
+                                    color: '#ffffff',
+                                    weight: 2,
+                                    opacity: 1,
+                                    fillOpacity: 0.9
+                                }).bindPopup(`
                                     <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px;">
                                         <b>المخالف:</b> ${row.OffenderName || 'غير مسجل'}<br>
                                         <b>المنطقة:</b> ${row.DistrictName || '-'}<br>
