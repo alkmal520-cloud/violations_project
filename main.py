@@ -2289,7 +2289,7 @@ def serve_dashboard():
                             { enableHighAccuracy: true }
                         );
                     } else { alert("GPS غير مدعوم"); }
-                },updateMapMarkers() {
+                updateMapMarkers() {
                     if (!this.markersGroup || !this.map) return;
                     this.markersGroup.clearLayers();
                     let validPoints = [];
@@ -2297,14 +2297,22 @@ def serve_dashboard():
                     const pinIcon = L.divIcon({
                         className: 'custom-svg-pin',
                         html: `
-                            <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
-                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
-                                <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
+                            <svg width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.45)); overflow: visible;">
+                                <defs>
+                                    <linearGradient id="pinGrad" x1="16" y1="2" x2="16" y2="36" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#34d399"/>
+                                        <stop offset="100%" stop-color="#059669"/>
+                                    </linearGradient>
+                                </defs>
+                                <ellipse cx="16" cy="37.5" rx="5.5" ry="1.8" fill="rgba(0,0,0,0.35)"/>
+                                <path d="M16 2C9.37258 2 4 7.37258 4 14C4 22.85 16 36.5 16 36.5C16 36.5 28 22.85 28 14C28 7.37258 22.6274 2 16 2Z" fill="url(#pinGrad)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+                                <circle cx="16" cy="13.5" r="5" fill="#ffffff" fill-opacity="0.95"/>
+                                <circle cx="16" cy="13.5" r="2.2" fill="#047857"/>
                             </svg>
                         `,
-                        iconSize: [28, 36],
-                        iconAnchor: [14, 35],
-                        popupAnchor: [0, -32]
+                        iconSize: [32, 40],
+                        iconAnchor: [16, 38],
+                        popupAnchor: [0, -35]
                     });
 
                     this.tableData.forEach(row => {
