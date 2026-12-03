@@ -4,6 +4,7 @@ import csv
 import io
 import glob
 import json
+import re
 import subprocess
 import pandas as pd
 from datetime import datetime, timedelta, date
@@ -40,11 +41,12 @@ candidate_fonts = [
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Amiri-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Cairo-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "fonts", "Amiri-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "fonts", "Cairo-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "fonts", "NotoNaskhArabic-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "Amiri-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "NotoNaskhArabic-Regular.ttf"),
     r"C:\Windows\Fonts\arial.ttf",
     r"C:\Windows\Fonts\tahoma.ttf",
+    r"C:\Windows\Fonts\tradbdo.ttf",
     "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
     "/usr/share/fonts/truetype/fonts-arabeyes/ae_AlMohanad.ttf",
@@ -60,12 +62,21 @@ for font_path in candidate_fonts:
         except Exception:
             pass
 
+_ARABIC_CHAR_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]')
+
 def ar_text(text):
-    if not text or str(text).strip() in ["", "None", "nan"]:
+    if text is None:
         return "-"
-    reshaped_text = arabic_reshaper.reshape(str(text))
-    bidi_text = get_display(reshaped_text)
-    return bidi_text
+    s = str(text).strip()
+    if not s or s.lower() in ("none", "nan", "null"):
+        return "-"
+    if not _ARABIC_CHAR_RE.search(s):
+        return s
+    try:
+        reshaped_text = arabic_reshaper.reshape(s)
+        return get_display(reshaped_text)
+    except Exception:
+        return s
 
 def parse_optional_date(val: Optional[str]) -> Optional[date]:
     if not val or not str(val).strip():
@@ -1190,21 +1201,26 @@ def update_case(
 
 @app.delete("/api/cases/{case_id}")
 def delete_case(case_id: int, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
-    if user_data.get("role") not in ["Admin", "Supervisor"]: raise HTTPException(status_code=403, detail="غير مسموح")
+    if user_data.get("role") not in ["Admin", "Supervisor"]:
+        raise HTTPException(status_code=403, detail="غير مسموح - الحذف متاح لمدير النظام والمشرف فقط")
     try:
-        db.query(Case).filter(Case.CaseID == case_id).delete()
-        db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).delete()
-        db.query(Offender).filter(Offender.CaseID == case_id).delete()
-        db.query(Location).filter(Location.CaseID == case_id).delete()
-        db.query(Judgement).filter(Judgement.CaseID == case_id).delete()
-        db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).delete()
-        db.query(ViolationType).filter(ViolationType.CaseID == case_id).delete()
+        existing = db.query(Case).filter(Case.CaseID == case_id).first()
+        if not existing:
+            return {"status": "error", "message": "السجل غير موجود أو تم حذفه مسبقاً"}
+        db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Offender).filter(Offender.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Location).filter(Location.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Judgement).filter(Judgement.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).delete(synchronize_session=False)
+        db.query(ViolationType).filter(ViolationType.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Archive).filter(Archive.CaseID == case_id).delete(synchronize_session=False)
+        db.query(Case).filter(Case.CaseID == case_id).delete(synchronize_session=False)
         db.commit()
         log_audit(db, user_data.get("sub"), "DELETE", "tbl_cases", f"حذف سجل ID: {case_id}")
         return {"status": "success", "message": "تم الحذف بنجاح"}
     except Exception as e:
         db.rollback()
-        return {"status": "error", "message": str(e)}
+        return {"status": "error", "message": f"تعذر الحذف: {str(e)}"}
 
 DEFAULT_ARCHIVE_DIR = os.path.join(BASE_DIR, "archive_violations") if os.path.exists(r"D:\\") is False else r"D:\Archive_Violations"
 ARCHIVE_BASE_DIR = os.getenv("ARCHIVE_BASE_DIR", DEFAULT_ARCHIVE_DIR)
@@ -1420,8 +1436,9 @@ def export_excel(
     wb.save(output)
     output.seek(0)
 
+    filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     headers_res = {
-        "Content-Disposition": f"attachment; filename=Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
+        "Content-Disposition": f'attachment; filename="{filename}"'
     }
     return StreamingResponse(output, headers=headers_res, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -1503,7 +1520,7 @@ def export_pdf(
     doc.build(story)
     buffer.seek(0)
     filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.pdf"
-    headers_res = {"Content-Disposition": f"attachment; filename={filename}"}
+    headers_res = {"Content-Disposition": f'attachment; filename="{filename}"'}
     return StreamingResponse(buffer, headers=headers_res, media_type="application/pdf")
 
 @app.get("/api/cases/export-kml")
@@ -1546,7 +1563,7 @@ def export_kml(
                 continue
     kml_content = f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>مخالفات المنظومة السيادية</name>{''.join(kml_items)}</Document></kml>"""
     response = Response(content=kml_content, media_type="application/vnd.google-earth.kml+xml")
-    response.headers["Content-Disposition"] = f"attachment; filename=Sovereign_Violations_{datetime.now().strftime('%Y-%m-%d')}.kml"
+    response.headers["Content-Disposition"] = f'attachment; filename="Sovereign_Violations_{datetime.now().strftime("%Y-%m-%d")}.kml"'
     return response
 
 # --- الواجهة الأمامية الشاملة (محلية عبر /static + جاهزة للشبكة المحلية والسحابة) ---
@@ -1569,8 +1586,7 @@ def serve_dashboard():
     <style>
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
         #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
-        .custom-svg-pin { background: transparent !important; border: none !important; transition: transform 0.18s ease; }
-        .custom-svg-pin:hover { transform: scale(1.12); z-index: 600 !important; }
+        .custom-svg-pin { background: transparent !important; border: none !important; }
         [x-cloak] { display: none !important; }
     </style>
 </head>
@@ -1669,7 +1685,7 @@ def serve_dashboard():
                         <h3 class="text-sm font-bold text-slate-200 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
                         <p class="text-[11px] text-slate-400 mt-0.5">انقر على أي شريحة لتصفية الجدول والخريطة</p>
                     </div>
-                    <button x-show="statusFilter" @click="statusFilter=''; loadData(1); loadStats();" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
+                    <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; loadData(1);" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
                 <div class="relative w-full h-[250px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
@@ -2301,7 +2317,7 @@ def serve_dashboard():
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
-                isSaving: false, activeMapPinsCount: 0,
+                isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true,
                 map: null, markersGroup: null, markersByCaseId: {}, chartInstance: null, currentLayer: 'satellite', satelliteLayer: null, streetsLayer: null, mapOfflineNotice: false,
                 archiveList: [], archiveIndex: 0,
                 auditSummary: {}, auditLogs: [],
@@ -2357,6 +2373,7 @@ def serve_dashboard():
                             this.authToken = data.access_token;
                             this.currentUser = data.username;
                             this.currentRole = data.role;
+                            this.shouldAutoFitMap = true;
                             this.$nextTick(() => {
                                 this.initMap();
                                 this.loadStats();
@@ -2492,7 +2509,7 @@ def serve_dashboard():
                         return;
                     }
                     try {
-                        this.map = L.map('map', { zoomAnimation: false, preferCanvas: true }).setView([30.165, 31.345], 12);
+                        this.map = L.map('map', { zoomAnimation: true }).setView([30.165, 31.345], 12);
                         this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
                         this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OSM' });
                         this.mapOfflineNotice = !navigator.onLine;
@@ -2501,9 +2518,7 @@ def serve_dashboard():
                         this.streetsLayer.on('tileerror', handleTileError);
                         window.addEventListener('offline', () => { this.mapOfflineNotice = true; });
                         window.addEventListener('online', () => { this.mapOfflineNotice = false; if(this.map && this.map._loaded) this.map.invalidateSize(); });
-                        this.map.on('zoomend moveend', () => {
-                            if(this.map && this.map._loaded) this.map.invalidateSize({ animate: false });
-                        });
+                        window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize(); });
                         this.satelliteLayer.addTo(this.map);
                         this.markersGroup = L.layerGroup().addTo(this.map);
                         setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
@@ -2552,19 +2567,20 @@ def serve_dashboard():
                 },
                 buildPinIcon(statusName, isSelected = false) {
                     const fill = this.getStatusPinColor(statusName);
-                    const scale = isSelected ? 1.2 : 1;
+                    const w = isSelected ? 34 : 28;
+                    const h = isSelected ? 44 : 36;
                     const strokeWidth = isSelected ? 2.6 : 2;
                     return L.divIcon({
                         className: 'custom-svg-pin',
                         html: `
-                            <svg width="${Math.round(28 * scale)}" height="${Math.round(36 * scale)}" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55));">
+                            <svg width="${w}" height="${h}" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55));">
                                 <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="${fill}" stroke="#ffffff" stroke-width="${strokeWidth}"/>
                                 <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
                             </svg>
                         `,
-                        iconSize: [Math.round(28 * scale), Math.round(36 * scale)],
-                        iconAnchor: [Math.round(14 * scale), Math.round(35 * scale)],
-                        popupAnchor: [0, -32]
+                        iconSize: [w, h],
+                        iconAnchor: [Math.round(w / 2), h - 1],
+                        popupAnchor: [0, -Math.round(h * 0.88)]
                     });
                 },
                 updateMapMarkers() {
@@ -2603,11 +2619,11 @@ def serve_dashboard():
                         }
                     });
                     this.activeMapPinsCount = validPoints.length;
-                    if (validPoints.length > 0 && !this.selectedCaseId) {
+                    if (validPoints.length > 0 && this.shouldAutoFitMap && !this.selectedCaseId) {
                         let bounds = L.latLngBounds(validPoints);
-                        this.map.fitBounds(bounds, { padding: [45, 45], maxZoom: 17, animate: false });
+                        this.map.fitBounds(bounds, { padding: [45, 45], maxZoom: 17 });
+                        this.shouldAutoFitMap = false;
                     }
-                    setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize({ animate: false }); }, 120);
                 },
                 fitAllVisiblePins() {
                     if (!this.map || !this.markersGroup || !this.map._loaded) return;
@@ -2619,8 +2635,7 @@ def serve_dashboard():
                     });
                     if (pts.length > 0) {
                         this.selectedCaseId = null;
-                        this.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 17, animate: false });
-                        this.map.invalidateSize({ animate: false });
+                        this.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 17 });
                     } else {
                         alert("لا توجد إحداثيات ظاهرة على الخريطة حالياً");
                     }
@@ -2633,8 +2648,7 @@ def serve_dashboard():
                         let lon = parseFloat(row.Longitude);
                         if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
                             this.selectedCaseId = row.CaseID;
-                            this.map.invalidateSize({ animate: false });
-                            this.map.setView([lat, lon], 18, { animate: false });
+                            this.map.setView([lat, lon], 18);
                             let targetMarker = this.markersByCaseId[row.CaseID];
                             if (targetMarker) {
                                 targetMarker.setIcon(this.buildPinIcon(row.ExecutionStatusName, true));
@@ -2673,6 +2687,7 @@ def serve_dashboard():
                                     const clickedStatus = labels[elements[0].index];
                                     self.statusFilter = (self.statusFilter === clickedStatus) ? '' : clickedStatus;
                                     self.selectedCaseId = null;
+                                    self.shouldAutoFitMap = true;
                                     self.loadData(1);
                                 }
                             },
@@ -2724,7 +2739,7 @@ def serve_dashboard():
                             this.$nextTick(() => { this.updateMapMarkers(); });
                         }
                     } catch (e) { console.error(e); }
-                    finally { this.loading = false; setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200); }
+                    finally { this.loading = false; }
                 },
                 async loadCaseArchive(caseId) {
                     try {
@@ -2904,8 +2919,9 @@ def serve_dashboard():
                             });
                             let result = await res.json();
                             if (res.ok && result.status === 'success') {
+                                if (this.selectedCaseId === caseId) this.selectedCaseId = null;
                                 this.loadData(this.currentPage); this.loadStats(); alert(result.message);
-                            } else { alert(result.detail || "تعذر الحذف"); }
+                            } else { alert(result.detail || result.message || "تعذر الحذف"); }
                         } catch(e) { alert("خطأ في الاتصال"); }
                     }
                 },
