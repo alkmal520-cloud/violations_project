@@ -1007,145 +1007,169 @@ def update_case(
         if not c:
             raise HTTPException(status_code=404, detail="غير موجود")
 
-        c.SerialNo = parse_optional_int(payload.SerialNo)
-        c.VariableCode = payload.VariableCode or None
-        c.VariableDate = payload.VariableDate or None
-        c.CaseNumber = payload.CaseNumber or None
-        c.CaseDate = payload.CaseDate or None
-        c.year = parse_optional_int(payload.year)
-        c.StopNumber = payload.StopNumber or None
-        c.AdminNumber = payload.AdminNumber or None
-        c.DecisionNumber = payload.DecisionNumber or None
-        c.DecisionDate = payload.DecisionDate or None
-        c.AreaSize = parse_optional_float(payload.AreaSize)
-        c.Notes = payload.Notes or None
-        c.Latitude = payload.Latitude or None
-        c.Longitude = payload.Longitude or None
+        try:
+            c.SerialNo = parse_optional_int(payload.SerialNo)
+            c.VariableCode = payload.VariableCode or None
+            c.VariableDate = payload.VariableDate or None
+            c.CaseNumber = payload.CaseNumber or None
+            c.CaseDate = payload.CaseDate or None
+            c.year = parse_optional_int(payload.year)
+            c.StopNumber = payload.StopNumber or None
+            c.AdminNumber = payload.AdminNumber or None
+            c.DecisionNumber = payload.DecisionNumber or None
+            c.DecisionDate = payload.DecisionDate or None
+            c.AreaSize = parse_optional_float(payload.AreaSize)
+            c.Notes = payload.Notes or None
+            c.Latitude = payload.Latitude or None
+            c.Longitude = payload.Longitude or None
+        except Exception as e:
+            raise Exception(f"tbl_cases: {e}")
 
-        clean_nid = format_clean_id(payload.OffenderNationalID) or None
-        clean_phone = format_clean_id(payload.Phone) or None
-
-        off = db.query(Offender).filter(Offender.CaseID == case_id).first()
-        if off:
-            off.OffenderName = payload.OffenderName or None
-            off.NationalID = clean_nid
-            off.OffenderAddress = payload.OffenderAddress or None
-            off.Phone = clean_phone
-            off.Notes = payload.OffenderNotes or None
-        else:
-            db.add(
-                Offender(
-                    CaseID=case_id,
-                    OffenderName=payload.OffenderName or None,
-                    NationalID=clean_nid,
-                    OffenderAddress=payload.OffenderAddress or None,
-                    Phone=clean_phone,
-                    Notes=payload.OffenderNotes or None,
+        try:
+            clean_nid = format_clean_id(payload.OffenderNationalID) or None
+            clean_phone = format_clean_id(payload.Phone) or None
+            off = db.query(Offender).filter(Offender.CaseID == case_id).first()
+            if off:
+                off.OffenderName = payload.OffenderName or None
+                off.NationalID = clean_nid
+                off.OffenderAddress = payload.OffenderAddress or None
+                off.Phone = clean_phone
+                off.Notes = payload.OffenderNotes or None
+            else:
+                db.add(
+                    Offender(
+                        CaseID=case_id,
+                        OffenderName=payload.OffenderName or None,
+                        NationalID=clean_nid,
+                        OffenderAddress=payload.OffenderAddress or None,
+                        Phone=clean_phone,
+                        Notes=payload.OffenderNotes or None,
+                    )
                 )
-            )
+        except Exception as e:
+            raise Exception(f"tbl_offenders: {e}")
 
-        loc = db.query(Location).filter(Location.CaseID == case_id).first()
-        if loc:
-            loc.StreetName = payload.StreetName or None
-            loc.DistrictName = payload.DistrictName or None
-            loc.FullAddress = payload.FullAddress or None
-            loc.Landmark = payload.Landmark or None
-        else:
-            db.add(
-                Location(
-                    CaseID=case_id,
-                    StreetName=payload.StreetName or None,
-                    DistrictName=payload.DistrictName or None,
-                    FullAddress=payload.FullAddress or None,
-                    Landmark=payload.Landmark or None,
+        try:
+            loc = db.query(Location).filter(Location.CaseID == case_id).first()
+            if loc:
+                loc.StreetName = payload.StreetName or None
+                loc.DistrictName = payload.DistrictName or None
+                loc.FullAddress = payload.FullAddress or None
+                loc.Landmark = payload.Landmark or None
+            else:
+                db.add(
+                    Location(
+                        CaseID=case_id,
+                        StreetName=payload.StreetName or None,
+                        DistrictName=payload.DistrictName or None,
+                        FullAddress=payload.FullAddress or None,
+                        Landmark=payload.Landmark or None,
+                    )
                 )
-            )
+        except Exception as e:
+            raise Exception(f"tbl_locations: {e}")
 
-        ex = db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).first()
-        inability_num = (
-            (payload.InabilityReportNumber or None)
-            if payload.VerifiableState == "محضر تعذر"
-            else None
-        )
-        inability_dt = (
-            parse_optional_date(payload.InabilityReportDate)
-            if payload.VerifiableState == "محضر تعذر"
-            else None
-        )
-        if ex:
-            ex.ExecutionStatusName = payload.ExecutionStatusName or "تنفيذ جزئي"
-            ex.VerifiableState = payload.VerifiableState or "لم يتم الرفع"
-            ex.InabilityReportNumber = inability_num
-            ex.InabilityReportDate = inability_dt
-            ex.procedure = payload.procedure or None
-            ex.ExecutionDate = payload.ExecutionDate or None
-            ex.ExecutionLevel = payload.ExecutionLevel or None
-            ex.IsClosed = bool(payload.IsClosed) if payload.IsClosed is not None else False
-            ex.Notes = payload.ExecNotes or None
-        else:
-            db.add(
-                ExecutionStatus(
-                    CaseID=case_id,
-                    ExecutionStatusName=payload.ExecutionStatusName or "تنفيذ جزئي",
-                    VerifiableState=payload.VerifiableState or "لم يتم الرفع",
-                    InabilityReportNumber=inability_num,
-                    InabilityReportDate=inability_dt,
-                    procedure=payload.procedure or None,
-                    ExecutionDate=payload.ExecutionDate or None,
-                    ExecutionLevel=payload.ExecutionLevel or None,
-                    IsClosed=bool(payload.IsClosed) if payload.IsClosed is not None else False,
-                    Notes=payload.ExecNotes or None,
+        try:
+            ex = db.query(ExecutionStatus).filter(ExecutionStatus.CaseID == case_id).first()
+            inability_num = (
+                (payload.InabilityReportNumber or None)
+                if payload.VerifiableState == "محضر تعذر"
+                else None
+            )
+            inability_dt = (
+                parse_optional_date(payload.InabilityReportDate)
+                if payload.VerifiableState == "محضر تعذر"
+                else None
+            )
+            if ex:
+                ex.ExecutionStatusName = payload.ExecutionStatusName or "تنفيذ جزئي"
+                ex.VerifiableState = payload.VerifiableState or "لم يتم الرفع"
+                ex.InabilityReportNumber = inability_num
+                ex.InabilityReportDate = inability_dt
+                ex.procedure = payload.procedure or None
+                ex.ExecutionDate = payload.ExecutionDate or None
+                ex.ExecutionLevel = payload.ExecutionLevel or None
+                ex.IsClosed = bool(payload.IsClosed) if payload.IsClosed is not None else False
+                ex.Notes = payload.ExecNotes or None
+            else:
+                db.add(
+                    ExecutionStatus(
+                        CaseID=case_id,
+                        ExecutionStatusName=payload.ExecutionStatusName or "تنفيذ جزئي",
+                        VerifiableState=payload.VerifiableState or "لم يتم الرفع",
+                        InabilityReportNumber=inability_num,
+                        InabilityReportDate=inability_dt,
+                        procedure=payload.procedure or None,
+                        ExecutionDate=payload.ExecutionDate or None,
+                        ExecutionLevel=payload.ExecutionLevel or None,
+                        IsClosed=bool(payload.IsClosed) if payload.IsClosed is not None else False,
+                        Notes=payload.ExecNotes or None,
+                    )
                 )
-            )
+        except Exception as e:
+            raise Exception(f"tbl_executionstatus: {e}")
 
-        jd = db.query(Judgement).filter(Judgement.CaseID == case_id).first()
-        jd_fields = {
-            "HasAppeal": bool(payload.HasAppeal) if payload.HasAppeal is not None else False,
-            "CourtDecision": payload.CourtDecision or None,
-            "CourtDecisionDate": parse_optional_float(payload.CourtDecisionDate),
-            "DeputyGovernorDecision": parse_optional_int(payload.DeputyGovernorDecision),
-            "DateDeputyGovernorDecision": parse_optional_float(payload.DateDeputyGovernorDecision),
-            "FinalJudgement": parse_optional_float(payload.FinalJudgement),
-            "FinalJudgementDate": parse_optional_float(payload.FinalJudgementDate),
-            "TheFine": parse_optional_float(payload.TheFine),
-            "NonExecutionNumber": parse_optional_int(payload.NonExecutionNumber),
-            "DepartmentIssueDate": parse_optional_float(payload.DepartmentIssueDate),
-            "FelonyNumber": parse_optional_float(payload.FelonyNumber),
-            "Notes": payload.JudgementNotes or None,
-        }
-        if jd:
-            for k, v in jd_fields.items():
-                setattr(jd, k, v)
-        else:
-            db.add(Judgement(CaseID=case_id, **jd_fields))
+        try:
+            jd = db.query(Judgement).filter(Judgement.CaseID == case_id).first()
+            jd_fields = {
+                "HasAppeal": bool(payload.HasAppeal) if payload.HasAppeal is not None else False,
+                "CourtDecision": payload.CourtDecision or None,
+                "CourtDecisionDate": parse_optional_float(payload.CourtDecisionDate),
+                "DeputyGovernorDecision": parse_optional_int(payload.DeputyGovernorDecision),
+                "DateDeputyGovernorDecision": parse_optional_float(payload.DateDeputyGovernorDecision),
+                "FinalJudgement": parse_optional_float(payload.FinalJudgement),
+                "FinalJudgementDate": parse_optional_float(payload.FinalJudgementDate),
+                "TheFine": parse_optional_float(payload.TheFine),
+                "NonExecutionNumber": parse_optional_int(payload.NonExecutionNumber),
+                "DepartmentIssueDate": parse_optional_float(payload.DepartmentIssueDate),
+                "FelonyNumber": parse_optional_float(payload.FelonyNumber),
+                "Notes": payload.JudgementNotes or None,
+            }
+            if jd:
+                for k, v in jd_fields.items():
+                    setattr(jd, k, v)
+            else:
+                db.add(Judgement(CaseID=case_id, **jd_fields))
+        except Exception as e:
+            raise Exception(f"tbl_judgements: {e}")
 
-        rc = db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).first()
-        rc_fields = {
-            "ReconciliationNumber": payload.ReconciliationNumber or None,
-            "ReconciliationDate": payload.ReconciliationDate or None,
-            "FineAmount": parse_optional_float(payload.FineAmount),
-            "Notes": payload.ReconNotes or None,
-        }
-        if rc:
-            for k, v in rc_fields.items():
-                setattr(rc, k, v)
-        else:
-            db.add(Reconciliation(CaseID=case_id, **rc_fields))
+        try:
+            rc = db.query(Reconciliation).filter(Reconciliation.CaseID == case_id).first()
+            rc_fields = {
+                "ReconciliationNumber": payload.ReconciliationNumber or None,
+                "ReconciliationDate": payload.ReconciliationDate or None,
+                "FineAmount": parse_optional_float(payload.FineAmount),
+                "Notes": payload.ReconNotes or None,
+            }
+            if rc:
+                for k, v in rc_fields.items():
+                    setattr(rc, k, v)
+            else:
+                db.add(Reconciliation(CaseID=case_id, **rc_fields))
+        except Exception as e:
+            raise Exception(f"tbl_reconciliation: {e}")
 
-        vt = db.query(ViolationType).filter(ViolationType.CaseID == case_id).first()
-        if vt:
-            vt.ViolationTypeName = payload.ViolationTypeName or None
-            vt.ViolationDescription = payload.ViolationDescription or None
-        else:
-            db.add(
-                ViolationType(
-                    CaseID=case_id,
-                    ViolationTypeName=payload.ViolationTypeName or None,
-                    ViolationDescription=payload.ViolationDescription or None,
+        try:
+            vt = db.query(ViolationType).filter(ViolationType.CaseID == case_id).first()
+            if vt:
+                vt.ViolationTypeName = payload.ViolationTypeName or None
+                vt.ViolationDescription = payload.ViolationDescription or None
+            else:
+                db.add(
+                    ViolationType(
+                        CaseID=case_id,
+                        ViolationTypeName=payload.ViolationTypeName or None,
+                        ViolationDescription=payload.ViolationDescription or None,
+                    )
                 )
-            )
+        except Exception as e:
+            raise Exception(f"tbl_violationtypes: {e}")
 
-        db.commit()
+        try:
+            db.commit()
+        except Exception as e:
+            raise Exception(f"db.commit: {e}")
+
         log_audit(db, user_data.get("sub"), "UPDATE", "tbl_cases", f"تعديل المحضر ID: {case_id}")
         return {"status": "success", "message": "تم تعديل بيانات المحضر بنجاح"}
     except HTTPException:
