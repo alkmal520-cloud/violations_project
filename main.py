@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, Float, Date, func, or_, and_
+from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, Float, Date, func, or_, and_, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from passlib.context import CryptContext
 import jwt
@@ -76,6 +76,48 @@ def parse_optional_year(val) -> Optional[int]:
     except Exception:
         return None
 
+def format_clean_id(val):
+    if val is None or val == "":
+        return ""
+    if isinstance(val, (float, int)):
+        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+            return ""
+        if isinstance(val, float) and val.is_integer():
+            return str(int(val))
+        return str(val).strip()
+    s = str(val).strip()
+    if s.lower() in ("nan", "none", "null"):
+        return ""
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
+def clean_num_str(val):
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        s = val.strip()
+        if not s or s.lower() in ("nan", "none", "null"):
+            return ""
+        try:
+            fval = float(s)
+            if math.isnan(fval) or math.isinf(fval):
+                return ""
+            if fval.is_integer() and "e" not in s.lower():
+                return str(int(fval))
+            return s[:-2] if s.endswith(".0") else s
+        except Exception:
+            return s
+    try:
+        fval = float(val)
+        if math.isnan(fval) or math.isinf(fval):
+            return ""
+        if fval.is_integer():
+            return str(int(fval))
+        return str(val)
+    except Exception:
+        return str(val)
+
 # --- إعدادات الأمان والتشفير العالمي ---
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "SUPER_SECURE_ENTERPRISE_KEY_2026_987654321_ROO7")
 ALGORITHM = "HS256"
@@ -126,20 +168,6 @@ else:
 engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True, pool_size=20, max_overflow=40)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
-
-def format_clean_id(val):
-    if val is None or val == "":
-        return ""
-    if isinstance(val, float):
-        if math.isnan(val):
-            return ""
-        return str(int(val))
-    s = str(val).strip()
-    if s.lower() in ("nan", "none", "null"):
-        return ""
-    if s.endswith(".0"):
-        s = s[:-2]
-    return s
 
 # --- النماذج والجداول السيادية ---
 class User(Base):
@@ -407,9 +435,9 @@ class CaseFullPayload(BaseModel):
     Latitude: Optional[str] = ""
     Longitude: Optional[str] = ""
     OffenderName: Optional[str] = ""
-    OffenderNationalID: Optional[float] = None
+    OffenderNationalID: Optional[str] = None
     OffenderAddress: Optional[str] = ""
-    Phone: Optional[float] = None
+    Phone: Optional[str] = None
     OffenderNotes: Optional[str] = ""
     StreetName: Optional[str] = ""
     DistrictName: Optional[str] = ""
@@ -510,8 +538,12 @@ def get_user_activity_stats(user_data: dict = Depends(get_current_user_payload),
     users_summary = {}
     for uname, action, cnt in activity_counts:
         if not uname: continue
-        if uname not in users_summary: users_summary[uname] = {"INSERT": 0, "UPDATE": 0, "DELETE": 0, "LOGIN": 0, "TOTAL_ADDED_RECORDS": records_summary.get(uname, 0)}
-        if action in users_summary[uname]: users_summary[uname][action] = cnt
+        if uname not in users_summary:
+            users_summary[uname] = {"INSERT": 0, "UPDATE": 0, "DELETE": 0, "LOGIN": 0, "TOTAL_ADDED_RECORDS": records_summary.get(uname, 0)}
+        if action in users_summary[uname]:
+            users_summary[uname][action] += cnt
+        elif action == "LOGIN_SUCCESS":
+            users_summary[uname]["LOGIN"] += cnt
     logs = db.query(AuditLog).order_by(AuditLog.LogID.desc()).limit(100).all()
     return {
         "status": "success", 
@@ -594,8 +626,6 @@ def download_backup(filename: str, token: Optional[str] = Query(None), db: Sessi
     raise HTTPException(status_code=404, detail="الملف غير موجود")
 
 # --- محرك البحث الفائق والمحسن ---
-from sqlalchemy import text
-
 @app.get("/api/cases/search")
 def search_cases(
     q: Optional[str] = "",
@@ -633,7 +663,7 @@ def search_cases(
             CAST(c."Latitude" AS TEXT) ILIKE :q_like OR
             CAST(c."Longitude" AS TEXT) ILIKE :q_like OR
             CAST(o."OffenderName" AS TEXT) ILIKE :q_like OR
-            CAST(o."NationalID" AS BIGINT)::TEXT ILIKE :q_like OR
+            CAST(o."NationalID" AS TEXT) ILIKE :q_like OR
             CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR
             CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR
             CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like
@@ -653,7 +683,7 @@ def search_cases(
 
     if national_id and national_id.strip():
         params["nid"] = f"%{national_id.strip()}%"
-        where_clauses.append('CAST(o."NationalID" AS BIGINT)::TEXT ILIKE :nid')
+        where_clauses.append('CAST(o."NationalID" AS TEXT) ILIKE :nid')
 
     if lat and lat.strip():
         params["lat"] = f"%{lat.strip()}%"
@@ -771,19 +801,6 @@ def search_cases(
 
     rows = db.execute(select_sql, query_params).mappings().all()
 
-    def clean_num_str(val):
-        if val is None:
-            return ""
-        try:
-            fval = float(val)
-            if math.isnan(fval) or math.isinf(fval):
-                return ""
-            if fval.is_integer():
-                return str(int(fval))
-            return str(val)
-        except Exception:
-            return str(val)
-
     data = []
     for row in rows:
         inability_date = row.get("InabilityReportDate")
@@ -791,6 +808,12 @@ def search_cases(
             inability_date_str = inability_date.isoformat()
         else:
             inability_date_str = str(inability_date) if inability_date else ""
+
+        area_val = row.get("AreaSize")
+        try:
+            area_clean = 0.0 if area_val is None or (isinstance(area_val, float) and math.isnan(area_val)) else float(area_val)
+        except Exception:
+            area_clean = 0.0
 
         data.append({
             "CaseID": row.get("CaseID"),
@@ -804,10 +827,10 @@ def search_cases(
             "year": row.get("year") if row.get("year") is not None else "",
             "StopNumber": row.get("StopNumber") or "",
             "AdminNumber": row.get("AdminNumber") or "",
-            "AreaSize": row.get("AreaSize") if row.get("AreaSize") is not None else 0.0,
+            "AreaSize": area_clean,
             "Notes": row.get("Notes") or "",
-            "Latitude": row.get("Latitude") or "",
-            "Longitude": row.get("Longitude") or "",
+            "Latitude": clean_num_str(row.get("Latitude")),
+            "Longitude": clean_num_str(row.get("Longitude")),
             "OffenderName": row.get("OffenderName") or "غير مسجل",
             "OffenderNationalID": clean_num_str(row.get("NationalID")),
             "OffenderAddress": row.get("OffenderAddress") or "",
@@ -854,7 +877,7 @@ def search_cases(
         "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1,
         "data": data,
     }
-    
+
 # --- مسارات الإضافة والتعديل والأرشيف والتصدير المحسّنة ---
 @app.post("/api/cases")
 def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
@@ -864,6 +887,9 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
             existing_case = db.query(Case).filter(Case.CaseNumber == payload.CaseNumber.strip(), Case.year == payload.year).first()
             if existing_case:
                 return {"status": "error", "message": f"عذراً، رقم المحضر ({payload.CaseNumber}) لنفس السنة مسجل مسبقاً ولا يمكن تكراره لنفس السنة!"}
+
+        clean_nid = format_clean_id(payload.OffenderNationalID) or None
+        clean_phone = format_clean_id(payload.Phone) or None
 
         new_case = Case(
             SerialNo=payload.SerialNo, VariableCode=payload.VariableCode or None, VariableDate=payload.VariableDate or None,
@@ -875,7 +901,7 @@ def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_
         db.add(new_case); db.flush()
         cid = new_case.CaseID
 
-        db.add(Offender(CaseID=cid, OffenderName=payload.OffenderName or None, NationalID=payload.OffenderNationalID, OffenderAddress=payload.OffenderAddress or None, Phone=payload.Phone, Notes=payload.OffenderNotes or None))
+        db.add(Offender(CaseID=cid, OffenderName=payload.OffenderName or None, NationalID=clean_nid, OffenderAddress=payload.OffenderAddress or None, Phone=clean_phone, Notes=payload.OffenderNotes or None))
         db.add(Location(CaseID=cid, StreetName=payload.StreetName or None, DistrictName=payload.DistrictName or None, FullAddress=payload.FullAddress or None, Landmark=payload.Landmark or None))
         db.add(ExecutionStatus(
             CaseID=cid,
@@ -912,12 +938,15 @@ def update_case(case_id: int, payload: CaseFullPayload, user_data: dict = Depend
         c.DecisionDate = payload.DecisionDate or None; c.AreaSize = payload.AreaSize; c.Notes = payload.Notes or None
         c.Latitude = payload.Latitude or None; c.Longitude = payload.Longitude or None
 
+        clean_nid = format_clean_id(payload.OffenderNationalID) or None
+        clean_phone = format_clean_id(payload.Phone) or None
+
         off = db.query(Offender).filter(Offender.CaseID == case_id).first()
         if off:
-            off.OffenderName = payload.OffenderName or None; off.NationalID = payload.OffenderNationalID
-            off.OffenderAddress = payload.OffenderAddress or None; off.Phone = payload.Phone; off.Notes = payload.OffenderNotes or None
+            off.OffenderName = payload.OffenderName or None; off.NationalID = clean_nid
+            off.OffenderAddress = payload.OffenderAddress or None; off.Phone = clean_phone; off.Notes = payload.OffenderNotes or None
         else:
-            db.add(Offender(CaseID=case_id, OffenderName=payload.OffenderName or None, NationalID=payload.OffenderNationalID, OffenderAddress=payload.OffenderAddress or None, Phone=payload.Phone, Notes=payload.OffenderNotes or None))
+            db.add(Offender(CaseID=case_id, OffenderName=payload.OffenderName or None, NationalID=clean_nid, OffenderAddress=payload.OffenderAddress or None, Phone=clean_phone, Notes=payload.OffenderNotes or None))
 
         loc = db.query(Location).filter(Location.CaseID == case_id).first()
         if loc:
@@ -1144,8 +1173,8 @@ def export_excel(
     col_widths = {idx + 1: max(len(h) + 4, 13) for idx, h in enumerate(headers)}
 
     for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-        nat_id_str = str(int(r_off.NationalID)) if r_off and r_off.NationalID and not math.isnan(r_off.NationalID) else ""
-        phone_str = str(int(r_off.Phone)) if r_off and r_off.Phone and not math.isnan(r_off.Phone) else ""
+        nat_id_str = format_clean_id(r_off.NationalID) if r_off else ""
+        phone_str = format_clean_id(r_off.Phone) if r_off else ""
 
         row_values = [
             idx,
@@ -1315,12 +1344,15 @@ def export_kml(
     results = query.yield_per(500).all()
     kml_items = []
     for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
-        if r_case.Latitude and r_case.Longitude:
+        if r_case and r_case.Latitude and r_case.Longitude:
             try:
                 lat_val, lon_val = float(r_case.Latitude), float(r_case.Longitude)
+                if math.isnan(lat_val) or math.isnan(lon_val):
+                    continue
                 name = f"مخالفة: {r_off.OffenderName if r_off and r_off.OffenderName else 'غير مسجل'} - محضر: {r_case.CaseNumber or '-'}"
                 kml_items.append(f"""<Placemark><name><![CDATA[{name}]]></name><Point><coordinates>{lon_val},{lat_val},0</coordinates></Point></Placemark>""")
-            except: continue
+            except Exception:
+                continue
     kml_content = f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>مخالفات المنظومة السيادية</name>{''.join(kml_items)}</Document></kml>"""
     response = Response(content=kml_content, media_type="application/vnd.google-earth.kml+xml")
     response.headers["Content-Disposition"] = f"attachment; filename=Sovereign_Violations_{datetime.now().strftime('%Y-%m-%d')}.kml"
@@ -1669,8 +1701,8 @@ def serve_dashboard():
 
                 <div x-show="activeTab === 'offenders'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div><label class="block text-xs text-slate-400 mb-1">اسم المخالف (OffenderName)</label><input type="text" x-model="form.OffenderName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="number" step="any" x-model.number="form.OffenderNationalID" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="number" step="any" x-model.number="form.Phone" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="text" x-model="form.OffenderNationalID" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="text" x-model="form.Phone" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
                     <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">عنوان المخالف (OffenderAddress)</label><input type="text" x-model="form.OffenderAddress" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات المخالف (Notes)</label><textarea x-model="form.OffenderNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
@@ -1819,13 +1851,13 @@ def serve_dashboard():
                         <div class="min-h-[420px] bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center relative overflow-auto p-2">
                             <template x-if="archiveList.length > 0 && !archiveList[archiveIndex].includes('لا توجد')">
                                 <div class="text-center space-y-3 w-full h-full flex flex-col items-center justify-center">
-                                    <template x-if="archiveList[archiveIndex].match(/\\.(jpg|jpeg|png|gif)$/i)">
+                                    <template x-if="archiveList[archiveIndex].match(/\.(jpg|jpeg|png|gif)$/i)">
                                         <div class="w-full flex justify-center items-center overflow-auto">
                                             <img :src="('/api/archive/file/' + archiveList[archiveIndex])" 
                                                  class="max-h-[450px] w-auto max-w-full rounded-xl border border-slate-700 object-contain shadow-2xl transition-all duration-300">
                                         </div>
                                     </template>
-                                    <template x-if="!archiveList[archiveIndex].match(/\\.(jpg|jpeg|png|gif)$/i)">
+                                    <template x-if="!archiveList[archiveIndex].match(/\.(jpg|jpeg|png|gif)$/i)">
                                         <div class="py-12 space-y-3">
                                             <i class="fa-solid fa-file-pdf text-6xl text-rose-500"></i>
                                             <div class="text-sm text-slate-300 font-bold">ملف مستند PDF</div>
@@ -2251,7 +2283,7 @@ def serve_dashboard():
                 initMap() {
                     if(this.map || typeof L === 'undefined') return;
                     try {
-                        this.map = L.map('map').setView([26.8206, 30.8025], 6);
+                        this.map = L.map('map', { zoomAnimation: false }).setView([26.8206, 30.8025], 6);
                         this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
                         this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OSM' });
                         this.mapOfflineNotice = !navigator.onLine;
@@ -2271,10 +2303,10 @@ def serve_dashboard():
                     this.currentLayer = layerType;
                     if (layerType === 'satellite') {
                         if (this.streetsLayer && this.map.hasLayer(this.streetsLayer)) this.map.removeLayer(this.streetsLayer);
-                        if (this.satelliteLayer) this.satelliteLayer.addTo(this.map);
+                        if (this.satelliteLayer && !this.map.hasLayer(this.satelliteLayer)) this.satelliteLayer.addTo(this.map);
                     } else {
                         if (this.satelliteLayer && this.map.hasLayer(this.satelliteLayer)) this.map.removeLayer(this.satelliteLayer);
-                        if (this.streetsLayer) this.streetsLayer.addTo(this.map);
+                        if (this.streetsLayer && !this.map.hasLayer(this.streetsLayer)) this.streetsLayer.addTo(this.map);
                     }
                 },
                 captureCurrentLocation() {
@@ -2290,8 +2322,8 @@ def serve_dashboard():
                         );
                     } else { alert("GPS غير مدعوم"); }
                 },
-updateMapMarkers() {
-                    if (!this.markersGroup || !this.map) return;
+                updateMapMarkers() {
+                    if (!this.markersGroup || !this.map || !this.map._loaded) return;
                     this.markersGroup.clearLayers();
                     let validPoints = [];
 
@@ -2312,7 +2344,7 @@ updateMapMarkers() {
                         if (row.Latitude && row.Longitude) {
                             let lat = parseFloat(row.Latitude);
                             let lon = parseFloat(row.Longitude);
-                            if (!isNaN(lat) && !isNaN(lon)) {
+                            if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
                                 let marker = L.marker([lat, lon], { icon: pinIcon }).bindPopup(`
                                     <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px;">
                                         <b>المخالف:</b> ${row.OffenderName || 'غير مسجل'}<br>
@@ -2332,19 +2364,21 @@ updateMapMarkers() {
                     });
                     if (validPoints.length > 0) {
                         let bounds = L.latLngBounds(validPoints);
-                        this.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17 });
+                        this.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17, animate: false });
                     }
                 },
                 focusOnMap(row) {
-                    if (!this.map || !this.markersGroup) { alert("الخريطة غير متاحة حالياً"); return; }
+                    if (!this.map || !this.markersGroup || !this.map._loaded) { alert("الخريطة غير متاحة حالياً"); return; }
                     if (row.Latitude && row.Longitude) {
                         let lat = parseFloat(row.Latitude);
                         let lon = parseFloat(row.Longitude);
-                        if (!isNaN(lat) && !isNaN(lon)) {
-                            this.map.setView([lat, lon], 19);
+                        if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
+                            this.map.setView([lat, lon], 19, { animate: false });
                             this.markersGroup.eachLayer(layer => {
-                                let ll = layer.getLatLng();
-                                if (Math.abs(ll.lat - lat) < 0.00001 && Math.abs(ll.lng - lon) < 0.00001) { layer.openPopup(); }
+                                if (layer && typeof layer.getLatLng === 'function') {
+                                    let ll = layer.getLatLng();
+                                    if (Math.abs(ll.lat - lat) < 0.00001 && Math.abs(ll.lng - lon) < 0.00001) { layer.openPopup(); }
+                                }
                             });
                         }
                     } else { alert("لا توجد إحداثيات مسجلة"); }
@@ -2388,10 +2422,10 @@ updateMapMarkers() {
                             this.tableData = data.data;
                             this.totalRecords = data.total;
                             this.totalPages = data.total_pages;
-                            this.updateMapMarkers();
+                            this.$nextTick(() => { this.updateMapMarkers(); });
                         }
                     } catch (e) { console.error(e); }
-                    finally { this.loading = false; setTimeout(() => { if(this.map) this.map.invalidateSize(); }, 200); }
+                    finally { this.loading = false; setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200); }
                 },
                 async loadCaseArchive(caseId) {
                     try {
@@ -2522,11 +2556,30 @@ updateMapMarkers() {
                     if (this.isSaving) return;
                     this.isSaving = true;
                     try {
+                        let payloadToSend = Object.assign({}, this.form);
+                        const numFields = [
+                            'SerialNo', 'year', 'AreaSize', 'CourtDecisionDate',
+                            'DeputyGovernorDecision', 'DateDeputyGovernorDecision',
+                            'FinalJudgement', 'FinalJudgementDate', 'TheFine',
+                            'NonExecutionNumber', 'DepartmentIssueDate', 'FelonyNumber', 'FineAmount'
+                        ];
+                        numFields.forEach(k => {
+                            if (payloadToSend[k] === '' || (typeof payloadToSend[k] === 'number' && Number.isNaN(payloadToSend[k]))) {
+                                payloadToSend[k] = null;
+                            }
+                        });
+                        if (payloadToSend.OffenderNationalID !== null && payloadToSend.OffenderNationalID !== undefined) {
+                            payloadToSend.OffenderNationalID = String(payloadToSend.OffenderNationalID).trim() || null;
+                        }
+                        if (payloadToSend.Phone !== null && payloadToSend.Phone !== undefined) {
+                            payloadToSend.Phone = String(payloadToSend.Phone).trim() || null;
+                        }
+
                         let url = this.isEditMode ? `/api/cases/${this.currentCaseId}` : `/api/cases`;
                         let res = await fetch(url, {
                             method: this.isEditMode ? 'PUT' : 'POST',
                             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this.authToken },
-                            body: JSON.stringify(this.form)
+                            body: JSON.stringify(payloadToSend)
                         });
                         let result = await res.json();
                         if (res.ok && result.status === 'success') {
