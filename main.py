@@ -1347,7 +1347,6 @@ def serve_dashboard():
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
         #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
         [x-cloak] { display: none !important; }
-    .custom-svg-pin { background: transparent !important; border: none !important; }
         </style>
 </head>
 <body class="bg-slate-900 text-slate-100 font-sans antialiased select-text" x-data="appData()">
