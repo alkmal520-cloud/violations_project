@@ -35,34 +35,38 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 
 # --- تسجيل خط عربي لمنع ظاهرة المربعات السوداء (متوافق مع Windows والسحابة والمشروع) ---
-ARABIC_FONT_NAME = 'Helvetica'
+ARABIC_FONT_NAME = None
 _BASE_DIR_CHECK = os.path.dirname(os.path.abspath(__file__))
+
 candidate_fonts = [
+    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "arial.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Amiri-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Cairo-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
+    os.path.join(_BASE_DIR_CHECK, "arial.ttf"),
     os.path.join(_BASE_DIR_CHECK, "Amiri-Regular.ttf"),
     os.path.join(_BASE_DIR_CHECK, "Cairo-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "NotoNaskhArabic-Regular.ttf"),
     r"C:\Windows\Fonts\arial.ttf",
     r"C:\Windows\Fonts\tahoma.ttf",
     r"C:\Windows\Fonts\tradbdo.ttf",
     "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-    "/usr/share/fonts/truetype/fonts-arabeyes/ae_AlMohanad.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ]
+
 for font_path in candidate_fonts:
     if os.path.exists(font_path):
         try:
-            pdfmetrics.registerFont(TTFont('ArabicFont', font_path))
-            ARABIC_FONT_NAME = 'ArabicFont'
+            pdfmetrics.registerFont(TTFont("ArabicFont", font_path))
+            ARABIC_FONT_NAME = "ArabicFont"
+            print(f"[PDF FONT LOADED]: {font_path}")
             break
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[PDF FONT ERROR] {font_path}: {e}")
 
-_ARABIC_CHAR_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]')
+if not ARABIC_FONT_NAME:
+    ARABIC_FONT_NAME = "Helvetica"
+    print("[PDF FONT WARNING]: لم يتم العثور على خط عربي صالح؛ سيتم استخدام Helvetica")
 
 def ar_text(text):
     if text is None:
@@ -1486,7 +1490,6 @@ def export_pdf(
 
     raw_headers = ["حالة التنفيذ", "السنة", "رقم القرار", "العنوان", "اسم المخالف", "رقم المحضر", "كود المتغير", "#"]
     headers = [Paragraph(ar_text(h), header_style) for h in raw_headers]
-
     table_data = [headers]
 
     for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
