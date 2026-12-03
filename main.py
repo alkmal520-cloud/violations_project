@@ -594,6 +594,8 @@ def download_backup(filename: str, token: Optional[str] = Query(None), db: Sessi
     raise HTTPException(status_code=404, detail="الملف غير موجود")
 
 # --- محرك البحث الفائق والمحسن ---
+from sqlalchemy import text
+
 @app.get("/api/cases/search")
 def search_cases(
     q: Optional[str] = "",
@@ -616,78 +618,241 @@ def search_cases(
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
-    query = build_filtered_cases_query(
-        db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
-        national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
-        v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=year
-    )
+    where_clauses = ["1=1"]
+    params = {}
 
-    total_count = query.count()
-    results = query.offset((page - 1) * limit).limit(limit).all()
+    vtype_val = (vtype or v_type or "").strip()
+
+    if q and q.strip():
+        clean_q = q.strip()
+        params["q_like"] = f"%{clean_q}%"
+        where_clauses.append("""(
+            CAST(c."VariableCode" AS TEXT) ILIKE :q_like OR
+            CAST(c."CaseNumber" AS TEXT) ILIKE :q_like OR
+            CAST(c."DecisionNumber" AS TEXT) ILIKE :q_like OR
+            CAST(c."Latitude" AS TEXT) ILIKE :q_like OR
+            CAST(c."Longitude" AS TEXT) ILIKE :q_like OR
+            CAST(o."OffenderName" AS TEXT) ILIKE :q_like OR
+            CAST(o."NationalID" AS BIGINT)::TEXT ILIKE :q_like OR
+            CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR
+            CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR
+            CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like
+        )""")
+
+    if var_code and var_code.strip():
+        params["var_code"] = f"%{var_code.strip()}%"
+        where_clauses.append('CAST(c."VariableCode" AS TEXT) ILIKE :var_code')
+
+    if case_no and case_no.strip():
+        params["case_no"] = f"%{case_no.strip()}%"
+        where_clauses.append('CAST(c."CaseNumber" AS TEXT) ILIKE :case_no')
+
+    if decision_no and decision_no.strip():
+        params["decision_no"] = f"%{decision_no.strip()}%"
+        where_clauses.append('CAST(c."DecisionNumber" AS TEXT) ILIKE :decision_no')
+
+    if national_id and national_id.strip():
+        params["nid"] = f"%{national_id.strip()}%"
+        where_clauses.append('CAST(o."NationalID" AS BIGINT)::TEXT ILIKE :nid')
+
+    if lat and lat.strip():
+        params["lat"] = f"%{lat.strip()}%"
+        where_clauses.append('CAST(c."Latitude" AS TEXT) ILIKE :lat')
+
+    if lon and lon.strip():
+        params["lon"] = f"%{lon.strip()}%"
+        where_clauses.append('CAST(c."Longitude" AS TEXT) ILIKE :lon')
+
+    if offender and offender.strip():
+        params["offender"] = f"%{offender.strip()}%"
+        where_clauses.append('CAST(o."OffenderName" AS TEXT) ILIKE :offender')
+
+    if address and address.strip():
+        params["address"] = f"%{address.strip()}%"
+        where_clauses.append('CAST(l."FullAddress" AS TEXT) ILIKE :address')
+
+    if vtype_val:
+        params["vtype"] = f"%{vtype_val}%"
+        where_clauses.append('CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype')
+
+    if verifiable and verifiable.strip():
+        params["verifiable"] = f"%{verifiable.strip()}%"
+        where_clauses.append('CAST(es."VerifiableState" AS TEXT) ILIKE :verifiable')
+
+    if status and status.strip():
+        params["status"] = status.strip()
+        where_clauses.append('es."ExecutionStatusName" = :status')
+
+    if district and district.strip():
+        params["district"] = f"%{district.strip()}%"
+        where_clauses.append('CAST(l."DistrictName" AS TEXT) ILIKE :district')
+
+    if year is not None:
+        params["year"] = year
+        where_clauses.append('c."year" = :year')
+
+    where_sql = " AND ".join(where_clauses)
+
+    base_from = """
+        FROM public.tbl_cases c
+        LEFT JOIN public.tbl_offenders o ON c."CaseID" = o."CaseID"
+        LEFT JOIN public.tbl_locations l ON c."CaseID" = l."CaseID"
+        LEFT JOIN public.tbl_executionstatus es ON c."CaseID" = es."CaseID"
+        LEFT JOIN public.tbl_judgements j ON c."CaseID" = j."CaseID"
+        LEFT JOIN public.tbl_reconciliation r ON c."CaseID" = r."CaseID"
+        LEFT JOIN public.tbl_violationtypes vt ON c."CaseID" = vt."CaseID"
+    """
+
+    count_sql = text(f"SELECT COUNT(*) {base_from} WHERE {where_sql}")
+    total_count = db.execute(count_sql, params).scalar() or 0
+
+    select_sql = text(f"""
+        SELECT
+            c."CaseID",
+            c."SerialNo",
+            c."VariableCode",
+            c."VariableDate",
+            c."CaseNumber",
+            c."CaseDate",
+            c."DecisionNumber",
+            c."DecisionDate",
+            c."year",
+            c."StopNumber",
+            c."AdminNumber",
+            c."AreaSize",
+            c."Notes",
+            c."Latitude",
+            c."Longitude",
+            o."OffenderName",
+            o."NationalID",
+            o."OffenderAddress",
+            o."Phone",
+            o."Notes" AS "OffenderNotes",
+            l."StreetName",
+            l."DistrictName",
+            l."FullAddress",
+            l."Landmark",
+            es."ExecutionStatusName",
+            es."VerifiableState",
+            es."InabilityReportNumber",
+            es."InabilityReportDate",
+            es."procedure",
+            es."ExecutionDate",
+            es."Execution level" AS "ExecutionLevel",
+            es."IsClosed",
+            es."Notes" AS "ExecNotes",
+            j."HasAppeal",
+            j."CourtDecision",
+            j."CourtDecisionDate",
+            j."Deputy Governor Decision" AS "DeputyGovernorDecision",
+            j."Date Deputy Governor's Decision" AS "DateDeputyGovernorDecision",
+            j."FinalJudgement",
+            j."FinalJudgementDate",
+            j."The fine" AS "TheFine",
+            j."NonExecutionNumber",
+            j."Department issue date" AS "DepartmentIssueDate",
+            j."FelonyNumber",
+            j."Notes" AS "JudgementNotes",
+            r."ReconciliationNumber",
+            r."ReconciliationDate",
+            r."FineAmount",
+            r."Notes" AS "ReconNotes",
+            vt."ViolationTypeName",
+            vt."ViolationDescription"
+        {base_from}
+        WHERE {where_sql}
+        ORDER BY c."SerialNo" DESC NULLS LAST, c."CaseID" DESC
+        LIMIT :limit OFFSET :offset
+    """)
+
+    query_params = dict(params)
+    query_params["limit"] = limit
+    query_params["offset"] = (page - 1) * limit
+
+    rows = db.execute(select_sql, query_params).mappings().all()
+
+    def clean_num_str(val):
+        if val is None:
+            return ""
+        try:
+            fval = float(val)
+            if math.isnan(fval) or math.isinf(fval):
+                return ""
+            if fval.is_integer():
+                return str(int(fval))
+            return str(val)
+        except Exception:
+            return str(val)
 
     data = []
-    for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
+    for row in rows:
+        inability_date = row.get("InabilityReportDate")
+        if hasattr(inability_date, "isoformat"):
+            inability_date_str = inability_date.isoformat()
+        else:
+            inability_date_str = str(inability_date) if inability_date else ""
+
         data.append({
-            "CaseID": r_case.CaseID,
-            "SerialNo": r_case.SerialNo or "",
-            "VariableCode": r_case.VariableCode or "-",
-            "VariableDate": r_case.VariableDate or "",
-            "CaseNumber": r_case.CaseNumber or "-",
-            "CaseDate": r_case.CaseDate or "",
-            "DecisionNumber": r_case.DecisionNumber or "-",
-            "DecisionDate": r_case.DecisionDate or "",
-            "year": r_case.year or "",
-            "StopNumber": r_case.StopNumber or "",
-            "AdminNumber": r_case.AdminNumber or "",
-            "AreaSize": r_case.AreaSize or 0.0,
-            "Notes": r_case.Notes or "",
-            "Latitude": r_case.Latitude or "",
-            "Longitude": r_case.Longitude or "",
-            "OffenderName": r_off.OffenderName if r_off else "غير مسجل",
-            "OffenderNationalID": format_clean_id(r_off.NationalID) if r_off else "",
-            "OffenderAddress": r_off.OffenderAddress if r_off else "",
-            "Phone": format_clean_id(r_off.Phone) if r_off else "",
-            "OffenderNotes": r_off.Notes if r_off else "",
-            "StreetName": r_loc.StreetName if r_loc else "",
-            "DistrictName": r_loc.DistrictName if r_loc else "",
-            "FullAddress": r_loc.FullAddress if r_loc else "",
-            "Landmark": r_loc.Landmark if r_loc else "",
-            "ExecutionStatusName": r_exec.ExecutionStatusName if r_exec else "تنفيذ جزئي",
-            "VerifiableState": r_exec.VerifiableState if r_exec and r_exec.VerifiableState else "لم يتم الرفع",
-            "InabilityReportNumber": r_exec.InabilityReportNumber if r_exec and r_exec.InabilityReportNumber else "",
-            "InabilityReportDate": r_exec.InabilityReportDate.isoformat() if r_exec and r_exec.InabilityReportDate else "",
-            "procedure": r_exec.procedure if r_exec else "",
-            "ExecutionDate": r_exec.ExecutionDate if r_exec and r_exec.ExecutionDate else "",
-            "ExecutionLevel": r_exec.ExecutionLevel if r_exec else "",
-            "IsClosed": bool(r_exec.IsClosed) if r_exec and r_exec.IsClosed is not None else False,
-            "ExecNotes": r_exec.Notes if r_exec else "",
-            "HasAppeal": r_judg.HasAppeal if r_judg else False,
-            "CourtDecision": r_judg.CourtDecision if r_judg else "",
-            "CourtDecisionDate": r_judg.CourtDecisionDate if r_judg else None,
-            "DeputyGovernorDecision": r_judg.DeputyGovernorDecision if r_judg else None,
-            "DateDeputyGovernorDecision": r_judg.DateDeputyGovernorDecision if r_judg else None,
-            "FinalJudgement": r_judg.FinalJudgement if r_judg else None,
-            "FinalJudgementDate": r_judg.FinalJudgementDate if r_judg else None,
-            "TheFine": r_judg.TheFine if r_judg else None,
-            "NonExecutionNumber": r_judg.NonExecutionNumber if r_judg else None,
-            "DepartmentIssueDate": r_judg.DepartmentIssueDate if r_judg else None,
-            "FelonyNumber": r_judg.FelonyNumber if r_judg else None,
-            "JudgementNotes": r_judg.Notes if r_judg else "",
-            "ReconciliationNumber": r_recon.ReconciliationNumber if r_recon else "",
-            "ReconciliationDate": r_recon.ReconciliationDate if r_recon else "",
-            "FineAmount": r_recon.FineAmount if r_recon else None,
-            "ReconNotes": r_recon.Notes if r_recon else "",
-            "ViolationTypeName": r_vtype.ViolationTypeName if r_vtype else "",
-            "ViolationDescription": r_vtype.ViolationDescription if r_vtype else ""
+            "CaseID": row.get("CaseID"),
+            "SerialNo": row.get("SerialNo") if row.get("SerialNo") is not None else "",
+            "VariableCode": row.get("VariableCode") or "-",
+            "VariableDate": row.get("VariableDate") or "",
+            "CaseNumber": row.get("CaseNumber") or "-",
+            "CaseDate": row.get("CaseDate") or "",
+            "DecisionNumber": row.get("DecisionNumber") or "-",
+            "DecisionDate": row.get("DecisionDate") or "",
+            "year": row.get("year") if row.get("year") is not None else "",
+            "StopNumber": row.get("StopNumber") or "",
+            "AdminNumber": row.get("AdminNumber") or "",
+            "AreaSize": row.get("AreaSize") if row.get("AreaSize") is not None else 0.0,
+            "Notes": row.get("Notes") or "",
+            "Latitude": row.get("Latitude") or "",
+            "Longitude": row.get("Longitude") or "",
+            "OffenderName": row.get("OffenderName") or "غير مسجل",
+            "OffenderNationalID": clean_num_str(row.get("NationalID")),
+            "OffenderAddress": row.get("OffenderAddress") or "",
+            "Phone": clean_num_str(row.get("Phone")),
+            "OffenderNotes": row.get("OffenderNotes") or "",
+            "StreetName": row.get("StreetName") or "",
+            "DistrictName": row.get("DistrictName") or "",
+            "FullAddress": row.get("FullAddress") or "",
+            "Landmark": row.get("Landmark") or "",
+            "ExecutionStatusName": row.get("ExecutionStatusName") or "تنفيذ جزئي",
+            "VerifiableState": row.get("VerifiableState") or "لم يتم الرفع",
+            "InabilityReportNumber": row.get("InabilityReportNumber") or "",
+            "InabilityReportDate": inability_date_str,
+            "procedure": row.get("procedure") or "",
+            "ExecutionDate": row.get("ExecutionDate") or "",
+            "ExecutionLevel": row.get("ExecutionLevel") or "",
+            "IsClosed": bool(row.get("IsClosed")) if row.get("IsClosed") is not None else False,
+            "ExecNotes": row.get("ExecNotes") or "",
+            "HasAppeal": bool(row.get("HasAppeal")) if row.get("HasAppeal") is not None else False,
+            "CourtDecision": row.get("CourtDecision") or "",
+            "CourtDecisionDate": row.get("CourtDecisionDate"),
+            "DeputyGovernorDecision": row.get("DeputyGovernorDecision"),
+            "DateDeputyGovernorDecision": row.get("DateDeputyGovernorDecision"),
+            "FinalJudgement": row.get("FinalJudgement"),
+            "FinalJudgementDate": row.get("FinalJudgementDate"),
+            "TheFine": row.get("TheFine"),
+            "NonExecutionNumber": row.get("NonExecutionNumber"),
+            "DepartmentIssueDate": row.get("DepartmentIssueDate"),
+            "FelonyNumber": row.get("FelonyNumber"),
+            "JudgementNotes": row.get("JudgementNotes") or "",
+            "ReconciliationNumber": row.get("ReconciliationNumber") or "",
+            "ReconciliationDate": row.get("ReconciliationDate") or "",
+            "FineAmount": row.get("FineAmount"),
+            "ReconNotes": row.get("ReconNotes") or "",
+            "ViolationTypeName": row.get("ViolationTypeName") or "",
+            "ViolationDescription": row.get("ViolationDescription") or "",
         })
 
     return {
-        "status": "success", 
-        "total": total_count, 
-        "page": page, 
-        "limit": limit, 
-        "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1, 
-        "data": data
+        "status": "success",
+        "total": total_count,
+        "page": page,
+        "limit": limit,
+        "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1,
+        "data": data,
     }
     
 # --- مسارات الإضافة والتعديل والأرشيف والتصدير المحسّنة ---
