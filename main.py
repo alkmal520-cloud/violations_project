@@ -2289,24 +2289,30 @@ def serve_dashboard():
                             { enableHighAccuracy: true }
                         );
                     } else { alert("GPS غير مدعوم"); }
-                },
-               updateMapMarkers() {
+                },updateMapMarkers() {
                     if (!this.markersGroup || !this.map) return;
                     this.markersGroup.clearLayers();
                     let validPoints = [];
+
+                    const pinIcon = L.divIcon({
+                        className: 'custom-svg-pin',
+                        html: `
+                            <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
+                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+                                <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
+                            </svg>
+                        `,
+                        iconSize: [28, 36],
+                        iconAnchor: [14, 35],
+                        popupAnchor: [0, -32]
+                    });
+
                     this.tableData.forEach(row => {
                         if (row.Latitude && row.Longitude) {
                             let lat = parseFloat(row.Latitude);
                             let lon = parseFloat(row.Longitude);
                             if (!isNaN(lat) && !isNaN(lon)) {
-                                let marker = L.circleMarker([lat, lon], {
-                                    radius: 7,
-                                    fillColor: '#10b981',
-                                    color: '#ffffff',
-                                    weight: 2,
-                                    opacity: 1,
-                                    fillOpacity: 0.9
-                                }).bindPopup(`
+                                let marker = L.marker([lat, lon], { icon: pinIcon }).bindPopup(`
                                     <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px;">
                                         <b>المخالف:</b> ${row.OffenderName || 'غير مسجل'}<br>
                                         <b>المنطقة:</b> ${row.DistrictName || '-'}<br>
