@@ -832,22 +832,26 @@ def search_cases(
         clean_q = q.strip()
         params["q_like"] = f"%{clean_q}%"
         params["q_norm"] = f"%{normalize_ar_search(clean_q)}%"
-        where_clauses.append(f"""(
-            CAST(c."VariableCode" AS TEXT) ILIKE :q_like OR
-            CAST(c."CaseNumber" AS TEXT) ILIKE :q_like OR
-            CAST(c."DecisionNumber" AS TEXT) ILIKE :q_like OR
-            CAST(c."Latitude" AS TEXT) ILIKE :q_like OR
-            CAST(c."Longitude" AS TEXT) ILIKE :q_like OR
-            CAST(o."OffenderName" AS TEXT) ILIKE :q_like OR
-            CAST(o."NationalID" AS TEXT) ILIKE :q_like OR
-            CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR
-            CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR
-            CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like OR
-            {_ar_norm_sql('o."OffenderName"')} ILIKE :q_norm OR
-            {_ar_norm_sql('l."FullAddress"')} ILIKE :q_norm OR
-            {_ar_norm_sql('l."DistrictName"')} ILIKE :q_norm OR
-            {_ar_norm_sql('vt."ViolationTypeName"')} ILIKE :q_norm
-        )""")
+        where_clauses.append(
+            '(CAST(c."VariableCode" AS TEXT) ILIKE :q_like OR '
+            'CAST(c."CaseNumber" AS TEXT) ILIKE :q_like OR '
+            'CAST(c."DecisionNumber" AS TEXT) ILIKE :q_like OR '
+            'CAST(c."Latitude" AS TEXT) ILIKE :q_like OR '
+            'CAST(c."Longitude" AS TEXT) ILIKE :q_like OR '
+            'CAST(o."OffenderName" AS TEXT) ILIKE :q_like OR '
+            'CAST(o."NationalID" AS TEXT) ILIKE :q_like OR '
+            'CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR '
+            'CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR '
+            'CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like OR '
+            + _ar_norm_sql('o."OffenderName"')
+            + ' ILIKE :q_norm OR '
+            + _ar_norm_sql('l."FullAddress"')
+            + ' ILIKE :q_norm OR '
+            + _ar_norm_sql('l."DistrictName"')
+            + ' ILIKE :q_norm OR '
+            + _ar_norm_sql('vt."ViolationTypeName"')
+            + ' ILIKE :q_norm)'
+        )
 
     if var_code and var_code.strip():
         params["var_code"] = f"%{var_code.strip()}%"
