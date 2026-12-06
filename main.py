@@ -880,7 +880,11 @@ def search_cases(
     if offender and offender.strip():
         params["offender"] = f"%{offender.strip()}%"
         params["offender_norm"] = f"%{normalize_ar_search(offender)}%"
-        where_clauses.append(f'(CAST(o."OffenderName" AS TEXT) ILIKE :offender OR {_ar_norm_sql(\'o."OffenderName"\')} ILIKE :offender_norm)')
+        where_clauses.append(
+            '(CAST(o."OffenderName" AS TEXT) ILIKE :offender OR '
+            + _ar_norm_sql('o."OffenderName"')
+            + ' ILIKE :offender_norm)'
+        )
 
     if address and address.strip():
         params["address"] = f"%{address.strip()}%"
