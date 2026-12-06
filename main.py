@@ -363,7 +363,7 @@ class Archive(Base):
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.9.0")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.1")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -1593,7 +1593,7 @@ def export_kml(
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
-# --- الواجهة الأمامية الشاملة مع خريطة احترافية متكاملة (دبابيس حقيقية + تجميع + طبقات + Fallback) ---
+# --- الواجهة الأمامية الشاملة برؤية بصرية راقية ودائرة رسم بياني مكبرة ودبابيس نظيفة ---
 @app.get("/", response_class=HTMLResponse)
 def serve_dashboard():
     return """
@@ -1613,29 +1613,24 @@ def serve_dashboard():
     <link rel="stylesheet" href="/static/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';" />
     <script src="/static/leaflet.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';document.head.appendChild(s);"></script>
 
-    <!-- مكتبة MarkerCluster لتجميع الدبابيس بكفاءة عالية -->
-    <link rel="stylesheet" href="/static/MarkerCluster.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css';" />
-    <link rel="stylesheet" href="/static/MarkerCluster.Default.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css';" />
-    <script src="/static/leaflet.markercluster.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';document.head.appendChild(s);"></script>
-
     <style>
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
-        #map { height: 370px; width: 100%; border-radius: 0.75rem; z-index: 10; }
-        .custom-map-pin { background: transparent !important; border: none !important; }
-        .pin-wrapper {
+        #map { height: 390px; width: 100%; border-radius: 0.85rem; z-index: 10; }
+        .clean-pin-marker { background: transparent !important; border: none !important; }
+        .clean-pin-box {
             position: relative;
-            width: 30px;
-            height: 40px;
+            width: 28px;
+            height: 38px;
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            transition: transform 0.18s ease, filter 0.18s ease;
-            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+            transition: transform 0.16s ease, filter 0.16s ease;
+            filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.42));
         }
-        .pin-wrapper.pin-selected {
-            transform: scale(1.24) translateY(-3px);
-            filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.85)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.7));
-            z-index: 999 !important;
+        .clean-pin-box:hover,
+        .clean-pin-box.is-active {
+            transform: scale(1.18) translateY(-2px);
+            filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.55));
         }
         .leaflet-popup-content-wrapper {
             background: #0f172a;
@@ -1645,6 +1640,7 @@ def serve_dashboard():
             font-family: 'Cairo', sans-serif;
             direction: rtl;
             text-align: right;
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45);
         }
         .leaflet-popup-tip { background: #0f172a; border: 1px solid #334155; }
         .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }
@@ -1652,38 +1648,38 @@ def serve_dashboard():
         [x-cloak] { display: none !important; }
     </style>
 </head>
-<body class="bg-slate-900 text-slate-100 font-sans antialiased select-text" x-data="appData()">
+<body class="bg-slate-950 text-slate-100 font-sans antialiased select-text" x-data="appData()">
 
     <!-- شاشة تسجيل الدخول السيادية -->
     <div x-show="!isLoggedIn" class="fixed inset-0 bg-slate-950 z-50 flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-700 w-full max-w-md p-8 rounded-3xl shadow-2xl space-y-6">
+        <div class="bg-slate-900/95 border border-slate-800 w-full max-w-md p-8 rounded-3xl shadow-2xl space-y-6">
             <div class="text-center space-y-2">
-                <div class="bg-blue-600/20 text-blue-400 w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border border-blue-500/30 text-2xl"><i class="fa-solid fa-shield-halved"></i></div>
+                <div class="bg-blue-600/15 text-blue-400 w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border border-blue-500/30 text-2xl shadow-inner"><i class="fa-solid fa-shield-halved"></i></div>
                 <h2 class="text-xl font-black text-white">البوابة السيادية المؤمنة</h2>
                 <p class="text-xs text-slate-400">أدخل بيانات الاعتماد الرسمية للمتابعة</p>
             </div>
             <form @submit.prevent="login()" class="space-y-4">
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">اسم المستخدم</label>
-                    <input type="text" x-model="loginForm.username" required autocomplete="off" placeholder="أدخل اسم المستخدم" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-blue-500">
+                    <input type="text" x-model="loginForm.username" required autocomplete="off" placeholder="أدخل اسم المستخدم" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-blue-500 transition">
                 </div>
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">كلمة المرور</label>
-                    <input type="password" x-model="loginForm.password" required autocomplete="new-password" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-blue-500">
+                    <input type="password" x-model="loginForm.password" required autocomplete="new-password" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-blue-500 transition">
                 </div>
-                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl font-bold text-sm shadow-lg transition cursor-pointer">مصادقة ودخول آمن</button>
+                <button type="submit" class="w-full bg-gradient-to-l from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white py-3 rounded-xl font-bold text-sm shadow-lg transition cursor-pointer">مصادقة ودخول آمن</button>
             </form>
             <div class="text-center text-xs text-slate-500 font-mono">حماية متطورة بنظام الرموز المشفرة (JWT)</div>
         </div>
     </div>
 
     <!-- Header السيادي -->
-    <header class="bg-slate-800 border-b border-slate-700 px-6 py-4 flex flex-col lg:flex-row justify-between items-center gap-4 shadow-xl sticky top-0 z-40">
+    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-6 py-4 flex flex-col lg:flex-row justify-between items-center gap-4 shadow-xl sticky top-0 z-40">
         <div class="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
             <div class="flex items-center gap-3">
-                <div class="bg-blue-600 p-2.5 rounded-xl shadow-md text-white"><i class="fa-solid fa-building-shield text-xl"></i></div>
+                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 rounded-xl shadow-md text-white"><i class="fa-solid fa-building-shield text-xl"></i></div>
                 <div>
-                    <h1 class="text-base sm:text-lg font-bold tracking-wide">نظام إدارة المحاضر والمخالفات (المنظومة السيادية المؤمنة)</h1>
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-wide text-white">نظام إدارة المحاضر والمخالفات (المنظومة السيادية المؤمنة)</h1>
                     <p class="text-xs text-slate-400">المستخدم النشط: <span class="text-emerald-400 font-bold" x-text="currentUser"></span> (<span class="text-amber-400" x-text="currentRole"></span>)</p>
                 </div>
             </div>
@@ -1692,7 +1688,7 @@ def serve_dashboard():
         <div class="flex items-center gap-2.5 flex-wrap justify-end w-full lg:w-auto">
             <button @click="openModal()" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 shadow cursor-pointer text-white"><i class="fa-solid fa-plus"></i> إضافة محضر</button>
             
-            <button @click="loadData(currentPage); loadStats();" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-xl text-sm font-semibold shadow cursor-pointer flex items-center gap-2 text-white">
+            <button @click="loadData(currentPage); loadStats();" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-xl text-sm font-semibold shadow cursor-pointer flex items-center gap-2 text-white transition">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
@@ -1701,81 +1697,79 @@ def serve_dashboard():
 
             <template x-if="currentRole === 'Admin'">
                 <div class="flex items-center gap-2">
-                    <button @click="openBackupModal()" class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-emerald-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-database"></i> النسخة الاحتياطية</button>
-                    <button @click="openUsersModal()" class="bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-indigo-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-users-gear"></i> إدارة المستخدمين</button>
-                    <button @click="openAuditModal()" class="bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-purple-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-user-shield"></i> سجل التدقيق</button>
+                    <button @click="openBackupModal()" class="bg-emerald-600/15 hover:bg-emerald-600 text-emerald-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-emerald-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-database"></i> النسخة الاحتياطية</button>
+                    <button @click="openUsersModal()" class="bg-indigo-600/15 hover:bg-indigo-600 text-indigo-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-indigo-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-users-gear"></i> إدارة المستخدمين</button>
+                    <button @click="openAuditModal()" class="bg-purple-600/15 hover:bg-purple-600 text-purple-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-purple-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-user-shield"></i> سجل التدقيق</button>
                 </div>
             </template>
             
-            <div class="flex items-center gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700">
-                <button @click="exportToExcel()" :disabled="isExporting" class="bg-emerald-600/20 hover:bg-emerald-600 disabled:opacity-50 text-emerald-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-excel"></i> إكسل</button>
-                <button @click="exportToPDF()" :disabled="isExporting" class="bg-amber-600/20 hover:bg-amber-600 disabled:opacity-50 text-amber-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-pdf"></i> PDF</button>
-                <button @click="printFilteredReport()" :disabled="isExporting" class="bg-cyan-600/20 hover:bg-cyan-600 disabled:opacity-50 text-cyan-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-print"></i> طباعة</button>
-                <button @click="exportToKML()" :disabled="isExporting" class="bg-indigo-600/20 hover:bg-indigo-600 disabled:opacity-50 text-indigo-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-globe"></i> KML</button>
+            <div class="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+                <button @click="exportToExcel()" :disabled="isExporting" class="bg-emerald-600/15 hover:bg-emerald-600 disabled:opacity-50 text-emerald-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-excel"></i> إكسل</button>
+                <button @click="exportToPDF()" :disabled="isExporting" class="bg-amber-600/15 hover:bg-amber-600 disabled:opacity-50 text-amber-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+                <button @click="printFilteredReport()" :disabled="isExporting" class="bg-cyan-600/15 hover:bg-cyan-600 disabled:opacity-50 text-cyan-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-print"></i> طباعة</button>
+                <button @click="exportToKML()" :disabled="isExporting" class="bg-indigo-600/15 hover:bg-indigo-600 disabled:opacity-50 text-indigo-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-globe"></i> KML</button>
             </div>
 
-            <button @click="logout()" class="bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-rose-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-right-from-bracket"></i> خروج آمن</button>
+            <button @click="logout()" class="bg-rose-600/15 hover:bg-rose-600 text-rose-300 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition border border-rose-500/30 flex items-center gap-1.5 cursor-pointer shadow"><i class="fa-solid fa-right-from-bracket"></i> خروج آمن</button>
         </div>
     </header>
 
-    <main class="p-6 max-w-[1700px] mx-auto space-y-6">
+    <main class="p-6 max-w-[1720px] mx-auto space-y-6">
         <!-- الإحصائيات -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md flex items-center justify-between">
+            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-blue-500/30 transition">
                 <div><p class="text-xs text-slate-400">إجمالي السجلات (PostgreSQL)</p><h3 class="text-2xl font-black text-blue-400 mt-1" x-text="stats.total_cases ? stats.total_cases.toLocaleString() : '0'"></h3></div>
-                <div class="bg-blue-600/20 text-blue-400 p-3 rounded-xl border border-blue-500/30"><i class="fa-solid fa-database text-xl"></i></div>
+                <div class="bg-blue-600/15 text-blue-400 p-3 rounded-xl border border-blue-500/25"><i class="fa-solid fa-database text-xl"></i></div>
             </div>
-            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md flex items-center justify-between">
+            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-emerald-500/30 transition">
                 <div><p class="text-xs text-slate-400">النتائج المفلترة</p><h3 class="text-2xl font-black text-emerald-400 mt-1" x-text="totalRecords.toLocaleString()"></h3></div>
-                <div class="bg-emerald-600/20 text-emerald-400 p-3 rounded-xl border border-emerald-500/30"><i class="fa-solid fa-filter-circle-dollar text-xl"></i></div>
+                <div class="bg-emerald-600/15 text-emerald-400 p-3 rounded-xl border border-emerald-500/25"><i class="fa-solid fa-filter-circle-dollar text-xl"></i></div>
             </div>
-            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md flex items-center justify-between">
+            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-amber-500/30 transition">
                 <div><p class="text-xs text-slate-400">الحالة النشطة</p><h3 class="text-base font-bold text-amber-400 mt-1" x-text="statusFilter ? statusFilter : 'الكل'"></h3></div>
-                <div class="bg-amber-600/20 text-amber-400 p-3 rounded-xl border border-amber-500/30"><i class="fa-solid fa-bars-progress text-xl"></i></div>
+                <div class="bg-amber-600/15 text-amber-400 p-3 rounded-xl border border-amber-500/25"><i class="fa-solid fa-bars-progress text-xl"></i></div>
             </div>
-            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md flex items-center justify-between">
+            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-purple-500/30 transition">
                 <div><p class="text-xs text-slate-400">السجلات المكودة</p><h3 class="text-2xl font-black text-purple-400 mt-1" x-text="stats.variable_coded_count ? stats.variable_coded_count.toLocaleString() : '0'"></h3></div>
-                <div class="bg-purple-600/20 text-purple-400 p-3 rounded-xl border border-purple-500/30"><i class="fa-solid fa-barcode text-xl"></i></div>
+                <div class="bg-purple-600/15 text-purple-400 p-3 rounded-xl border border-purple-500/25"><i class="fa-solid fa-barcode text-xl"></i></div>
             </div>
         </div>
 
-        <!-- الخريطة الاحترافية والرسوم البيانية -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-1 flex flex-col justify-between">
-                <div class="flex justify-between items-center mb-2">
+        <!-- الخريطة الطبيعية الأنيقة والرسم البياني المكبر المتناسق -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl lg:col-span-5 flex flex-col justify-between">
+                <div class="flex justify-between items-center mb-1">
                     <div>
-                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
+                        <h3 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
                         <p class="text-[11px] text-slate-400 mt-0.5">انقر على أي شريحة لتصفية الجدول والخريطة</p>
                     </div>
-                    <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; loadData(1);" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
+                    <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
-                <div class="relative w-full h-[265px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
+                <div class="relative w-full h-[355px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
 
-            <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-2 flex flex-col justify-between">
+            <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl lg:col-span-7 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
                     <div class="flex items-center gap-2.5 flex-wrap">
-                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> منظومة الخرائط الجغرافية المتقدمة</h3>
-                        <span class="bg-slate-900/90 border border-slate-700 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
-                        <span class="bg-slate-900/90 border border-slate-700 text-sky-300 px-2.5 py-0.5 rounded-full text-[10px]" x-text="clusterEnabled ? 'تجميع نشط' : 'دبابيس منفردة'"></span>
+                        <h3 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> الخريطة الجغرافية</h3>
+                        <span class="bg-slate-950/90 border border-slate-700/80 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
                     </div>
                     <div class="flex gap-1.5 items-center flex-wrap">
-                        <button @click="toggleClustering()" :class="clusterEnabled ? 'bg-indigo-600 text-white' : 'bg-slate-700 text-slate-300'" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="تفعيل أو إيقاف تجميع الدبابيس">تجميع النقاط</button>
-                        <button @click="fitAllVisiblePins()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="توسيط جميع الدبابيس الظاهرة">توسيط 🎯</button>
-                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-700 text-slate-300': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
-                        <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-700 text-slate-300': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
-                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-700 text-slate-300': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
+                        <button @click="fitAllVisiblePins()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700" title="توسيط الدبابيس الظاهرة">توسيط 🎯</button>
+                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
+                        <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
+                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
                     </div>
                 </div>
 
-                <div id="map" class="relative bg-slate-950 border border-slate-700/80 flex items-center justify-center">
+                <div id="map" class="relative bg-slate-950 border border-slate-800 flex items-center justify-center">
                     <div x-show="mapOfflineNotice" class="absolute bottom-2 right-2 z-[500] bg-slate-900/95 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-lg text-[11px] pointer-events-none">
                         وضع بدون إنترنت: بلاطات الخريطة تتطلب اتصالاً بالإنترنت، بينما الدبابيس والإحداثيات والبحث والتصدير تعمل محلياً.
                     </div>
                 </div>
 
                 <!-- مفتاح ألوان الدبابيس -->
-                <div class="flex items-center justify-between flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-700/60 text-[11px] text-slate-300">
+                <div class="flex items-center justify-between flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
                     <div class="flex items-center gap-4 flex-wrap">
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> تنفيذ كلي / تم التنفيذ</span>
                         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span> تنفيذ جزئي</span>
@@ -1788,30 +1782,30 @@ def serve_dashboard():
         </div>
 
         <!-- أدوات البحث المتقدم الشاملة -->
-        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 space-y-3.5 shadow-md">
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 space-y-3.5 shadow-lg">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
-                    <input type="text" x-model="searchVarCode" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchVarCode" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-blue-400 mb-1 font-bold">بحث دقيق: رقم المحضر</label>
-                    <input type="text" x-model="searchCaseNo" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchCaseNo" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-purple-400 mb-1 font-bold">بحث دقيق: قرار المحافظ</label>
-                    <input type="text" x-model="searchDecisionNo" @input.debounce.350ms="loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchDecisionNo" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-indigo-400 mb-1 font-bold">بحث دقيق: الرقم القومي للمخالف</label>
-                    <input type="text" x-model="searchNationalID" @input.debounce.350ms="loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" x-model="searchNationalID" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-emerald-400 mb-1 font-bold">حالة المتغير</label>
-                    <select x-model="verifiableFilter" @change="loadData(1)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200">
+                    <select x-model="verifiableFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200">
                         <option value="">جميع حالات المتغير</option>
                         <option value="تم الرفع">تم الرفع</option>
                         <option value="لم يتم الرفع">لم يتم الرفع</option>
@@ -1820,7 +1814,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-cyan-400 mb-1 font-bold">حالة التنفيذ</label>
-                    <select x-model="statusFilter" @change="loadData(1)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="statusFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
                         <option value="">جميع حالات التنفيذ</option>
                         <option value="تنفيذ جزئي">تنفيذ جزئي</option>
                         <option value="تنفيذ كلي">تنفيذ كلي</option>
@@ -1835,7 +1829,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-orange-400 mb-1 font-bold">نوع المخالفة</label>
-                    <select x-model="vtypeFilter" @change="loadData(1)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="vtypeFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
                         <option value="">جميع أنواع المخالفات</option>
                         <template x-for="vt in defaultViolationTypes" :key="vt">
                             <option :value="vt" x-text="vt"></option>
@@ -1844,7 +1838,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-teal-400 mb-1 font-bold">المناطق والأحياء</label>
-                    <select x-model="districtFilter" @change="loadData(1)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="districtFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
                         <option value="">جميع المناطق والأحياء</option>
                         <template x-for="d in defaultDistricts" :key="d">
                             <option :value="d" x-text="d"></option>
@@ -1854,30 +1848,30 @@ def serve_dashboard():
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input type="text" x-model="searchOffender" @input.debounce.350ms="loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" x-model="searchAddress" @input.debounce.350ms="loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" x-model="searchLat" @input.debounce.350ms="loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
-                <input type="text" x-model="searchLon" @input.debounce.350ms="loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" x-model="searchOffender" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" x-model="searchAddress" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" x-model="searchLat" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" x-model="searchLon" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
             </div>
 
-            <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-700/60">
+            <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-800">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input type="text" x-model="searchQuery" @input.debounce.350ms="loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-900 border border-slate-700 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
+                    <input type="text" x-model="searchQuery" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="loadData(1)" placeholder="السنة" class="w-24 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
-                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
+                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-700 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
         </div>
 
         <!-- جدول العرض الرئيسي -->
-        <div class="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden shadow-xl">
+        <div class="bg-slate-900/90 rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
             <div class="overflow-x-auto">
                 <table class="w-full text-right border-collapse">
                     <thead>
-                        <tr class="bg-slate-800 border-b border-slate-700 text-slate-400 text-xs uppercase">
+                        <tr class="bg-slate-900 border-b border-slate-800 text-slate-400 text-xs uppercase">
                             <th class="p-4">#</th>
                             <th class="p-4">كود المتغير</th>
                             <th class="p-4">رقم المحضر</th>
@@ -1890,9 +1884,9 @@ def serve_dashboard():
                             <th class="p-4 text-center">الإجراءات</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-700/50 text-sm">
+                    <tbody class="divide-y divide-slate-800/70 text-sm">
                         <template x-for="(row, index) in tableData" :key="row.CaseID">
-                            <tr :class="selectedCaseId === row.CaseID ? 'bg-blue-950/50 ring-1 ring-inset ring-blue-500/40' : 'hover:bg-slate-700/30'" class="transition">
+                            <tr :class="selectedCaseId === row.CaseID ? 'bg-blue-950/50 ring-1 ring-inset ring-blue-500/40' : 'hover:bg-slate-800/40'" class="transition">
                                 <td class="p-4 text-slate-400" x-text="((currentPage - 1) * 50) + index + 1"></td>
                                 <td class="p-4 font-bold text-amber-400 select-all" x-text="row.VariableCode"></td>
                                 <td class="p-4 font-bold text-blue-400 select-all" x-text="row.CaseNumber"></td>
@@ -1908,14 +1902,14 @@ def serve_dashboard():
                                 <td class="p-4 font-semibold text-purple-300 select-all" x-text="row.ViolationTypeName || '-'"></td>
                                 <td class="p-4 text-cyan-400" x-text="row.year"></td>
                                 <td class="p-4">
-                                    <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" x-text="row.ExecutionStatusName"></span>
+                                    <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" x-text="row.ExecutionStatusName"></span>
                                     <div class="text-[11px] text-amber-300 mt-1" x-show="row.VerifiableState" x-text="'المتغير: ' + row.VerifiableState"></div>
                                 </td>
                                 <td class="p-4 text-center">
                                     <div class="flex justify-center gap-1.5">
-                                        <button @click="focusOnMap(row)" class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white px-2.5 py-1 rounded text-xs font-semibold transition border border-emerald-500/30 cursor-pointer" title="عرض بالخريطة"><i class="fa-solid fa-location-dot"></i></button>
-                                        <button @click="editCase(row)" class="bg-amber-600/20 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-amber-500/30 cursor-pointer" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
-                                        <button @click="deleteCase(row.CaseID)" class="bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-rose-500/30 cursor-pointer" title="حذف"><i class="fa-solid fa-trash"></i></button>
+                                        <button @click="focusOnMap(row)" class="bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white px-2.5 py-1 rounded text-xs font-semibold transition border border-emerald-500/30 cursor-pointer" title="عرض بالخريطة"><i class="fa-solid fa-location-dot"></i></button>
+                                        <button @click="editCase(row)" class="bg-amber-600/15 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-amber-500/30 cursor-pointer" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
+                                        <button @click="deleteCase(row.CaseID)" class="bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-rose-500/30 cursor-pointer" title="حذف"><i class="fa-solid fa-trash"></i></button>
                                     </div>
                                 </td>
                             </tr>
@@ -1924,15 +1918,15 @@ def serve_dashboard():
                 </table>
             </div>
 
-            <div class="bg-slate-800/90 border-t border-slate-700 px-6 py-4 flex justify-between items-center flex-wrap gap-4">
+            <div class="bg-slate-900/95 border-t border-slate-800 px-6 py-4 flex justify-between items-center flex-wrap gap-4">
                 <div class="text-xs text-slate-400">
                     عرض الصفحة <span class="text-white font-bold" x-text="currentPage"></span> من <span class="text-white font-bold" x-text="totalPages"></span> (إجمالي السجلات: <span class="text-emerald-400 font-bold" x-text="totalRecords"></span>)
                 </div>
                 <div class="flex gap-2">
-                    <button @click="loadData(1)" :disabled="currentPage === 1" class="bg-slate-700 hover:bg-slate-600 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition">« الأولى</button>
-                    <button @click="loadData(currentPage - 1)" :disabled="currentPage === 1" class="bg-slate-700 hover:bg-slate-600 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition">‹ السابق</button>
-                    <button @click="loadData(currentPage + 1)" :disabled="currentPage >= totalPages" class="bg-slate-700 hover:bg-slate-600 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition">التالي ›</button>
-                    <button @click="loadData(totalPages)" :disabled="currentPage >= totalPages" class="bg-slate-700 hover:bg-slate-600 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition">الأخيرة »</button>
+                    <button @click="loadData(1)" :disabled="currentPage === 1" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition border border-slate-700">« الأولى</button>
+                    <button @click="loadData(currentPage - 1)" :disabled="currentPage === 1" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition border border-slate-700">‹ السابق</button>
+                    <button @click="loadData(currentPage + 1)" :disabled="currentPage >= totalPages" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition border border-slate-700">التالي ›</button>
+                    <button @click="loadData(totalPages)" :disabled="currentPage >= totalPages" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer transition border border-slate-700">الأخيرة »</button>
                 </div>
             </div>
         </div>
@@ -1940,9 +1934,9 @@ def serve_dashboard():
 
     <!-- Modal المحاضر الشامل بالتبويبات -->
     <div x-show="showModal" x-cloak class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-        <div class="bg-slate-800 border border-slate-700 w-full max-w-7xl h-[92vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col" @click.away="closeModal()">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-7xl h-[92vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col" @click.away="closeModal()">
             
-            <div class="bg-slate-800 border-b border-slate-700 px-6 py-3 flex justify-between items-center shrink-0">
+            <div class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex justify-between items-center shrink-0">
                 <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-folder-tree text-blue-500"></i>
                     <span x-text="isEditMode ? 'تعديل المحضر والبيانات الشاملة' : 'إضافة محضر جديد (ترقيم تلقائي SerialNo)'"></span>
@@ -1950,57 +1944,57 @@ def serve_dashboard():
                 <button @click="closeModal()" class="text-slate-400 hover:text-white text-xl cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 bg-slate-900 border-b border-slate-700 p-2 gap-2 text-center shrink-0">
-                <button @click="activeTab = 'cases'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='cases', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='cases'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">جدول المحاضر</button>
-                <button @click="activeTab = 'offenders'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='offenders', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='offenders'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">المخالفين</button>
-                <button @click="activeTab = 'violationtypes'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='violationtypes', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='violationtypes'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">نوع المخالفة</button>
-                <button @click="activeTab = 'locations'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='locations', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='locations'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">المواقع</button>
-                <button @click="activeTab = 'execution'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='execution', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='execution'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">التنفيذ</button>
-                <button @click="activeTab = 'judgements'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='judgements', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='judgements'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">تنفيذ الأحكام</button>
-                <button @click="activeTab = 'reconciliation'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='reconciliation', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='reconciliation'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">التصالح</button>
-                <button @click="activeTab = 'archive'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='archive', 'bg-slate-800 text-slate-300 hover:bg-slate-700': activeTab!=='archive'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">الأرشيف الفعلي 📂</button>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 bg-slate-950 border-b border-slate-800 p-2 gap-2 text-center shrink-0">
+                <button @click="activeTab = 'cases'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='cases', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='cases'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">جدول المحاضر</button>
+                <button @click="activeTab = 'offenders'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='offenders', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='offenders'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">المخالفين</button>
+                <button @click="activeTab = 'violationtypes'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='violationtypes', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='violationtypes'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">نوع المخالفة</button>
+                <button @click="activeTab = 'locations'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='locations', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='locations'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">المواقع</button>
+                <button @click="activeTab = 'execution'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='execution', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='execution'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">التنفيذ</button>
+                <button @click="activeTab = 'judgements'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='judgements', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='judgements'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">تنفيذ الأحكام</button>
+                <button @click="activeTab = 'reconciliation'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='reconciliation', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='reconciliation'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">التصالح</button>
+                <button @click="activeTab = 'archive'" :class="{'bg-blue-600 text-white shadow-lg': activeTab==='archive', 'bg-slate-900 text-slate-300 hover:bg-slate-800': activeTab!=='archive'}" class="py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer truncate">الأرشيف الفعلي 📂</button>
             </div>
 
             <div class="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
                 <div x-show="activeTab === 'cases'" class="space-y-4">
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div><label class="block text-xs text-slate-400 mb-1">مسلسل تلقائي (SerialNo)</label><input type="number" x-model.number="form.SerialNo" class="w-full bg-slate-950 border border-emerald-500/50 rounded-xl px-3 py-2.5 text-sm font-bold text-emerald-400 outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">كود المتغير (VariableCode)</label><input type="text" x-model="form.VariableCode" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ المتغير (VariableDate)</label><input type="text" x-model="form.VariableDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">رقم المحضر (CaseNumber)</label><input type="text" x-model="form.CaseNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ المحضر (CaseDate)</label><input type="text" x-model="form.CaseDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">السنة (year)</label><input type="number" x-model.number="form.year" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">رقم الإيقاف (StopNumber)</label><input type="text" x-model="form.StopNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">الرقم الإداري (AdminNumber)</label><input type="text" x-model="form.AdminNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">رقم القرار (DecisionNumber)</label><input type="text" x-model="form.DecisionNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ القرار (DecisionDate)</label><input type="text" x-model="form.DecisionDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">مساحة الأرض (AreaSize)</label><input type="number" step="any" x-model.number="form.AreaSize" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">كود المتغير (VariableCode)</label><input type="text" x-model="form.VariableCode" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ المتغير (VariableDate)</label><input type="text" x-model="form.VariableDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">رقم المحضر (CaseNumber)</label><input type="text" x-model="form.CaseNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ المحضر (CaseDate)</label><input type="text" x-model="form.CaseDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">السنة (year)</label><input type="number" x-model.number="form.year" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">رقم الإيقاف (StopNumber)</label><input type="text" x-model="form.StopNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">الرقم الإداري (AdminNumber)</label><input type="text" x-model="form.AdminNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">رقم القرار (DecisionNumber)</label><input type="text" x-model="form.DecisionNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">تاريخ القرار (DecisionDate)</label><input type="text" x-model="form.DecisionDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">مساحة الأرض (AreaSize)</label><input type="number" step="any" x-model.number="form.AreaSize" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></div>
                     </div>
-                    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-700 space-y-3">
+                    <div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3">
                         <div class="flex justify-between items-center">
                             <span class="text-xs font-bold text-emerald-400"><i class="fa-solid fa-location-crosshairs"></i> الإحداثيات الجغرافية (Latitude & Longitude)</span>
                             <button type="button" @click="captureCurrentLocation()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer">📍 التقاط موقعي الحالي (GPS)</button>
                         </div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div><label class="block text-xs text-slate-400 mb-1">خط العرض (Latitude - طولي)</label><input type="text" x-model="form.Latitude" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
-                            <div><label class="block text-xs text-slate-400 mb-1">خط الطول (Longitude - عرضي)</label><input type="text" x-model="form.Longitude" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                            <div><label class="block text-xs text-slate-400 mb-1">خط العرض (Latitude - طولي)</label><input type="text" x-model="form.Latitude" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                            <div><label class="block text-xs text-slate-400 mb-1">خط الطول (Longitude - عرضي)</label><input type="text" x-model="form.Longitude" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
                         </div>
                     </div>
-                    <div><label class="block text-xs text-slate-400 mb-1">ملاحظات المحضر (Notes)</label><textarea x-model="form.Notes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none"></textarea></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">ملاحظات المحضر (Notes)</label><textarea x-model="form.Notes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none"></textarea></div>
                 </div>
 
                 <div x-show="activeTab === 'offenders'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label class="block text-xs text-slate-400 mb-1">اسم المخالف (OffenderName)</label><input type="text" x-model="form.OffenderName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="text" x-model="form.OffenderNationalID" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="text" x-model="form.Phone" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
-                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">عنوان المخالف (OffenderAddress)</label><input type="text" x-model="form.OffenderAddress" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات المخالف (Notes)</label><textarea x-model="form.OffenderNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">اسم المخالف (OffenderName)</label><input type="text" x-model="form.OffenderName" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الرقم القومي (NationalID)</label><input type="text" x-model="form.OffenderNationalID" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم الهاتف (Phone)</label><input type="text" x-model="form.Phone" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm font-mono"></div>
+                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">عنوان المخالف (OffenderAddress)</label><input type="text" x-model="form.OffenderAddress" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات المخالف (Notes)</label><textarea x-model="form.OffenderNotes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
 
                 <div x-show="activeTab === 'violationtypes'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">اختر نوع المخالفة من القائمة المعيارية</label>
-                        <select x-model="form.ViolationTypeName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                        <select x-model="form.ViolationTypeName" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                             <option value="">-- اختر نوع المخالفة --</option>
                             <template x-for="vt in defaultViolationTypes" :key="vt">
                                 <option :value="vt" x-text="vt"></option>
@@ -2009,34 +2003,34 @@ def serve_dashboard():
                     </div>
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">أو اكتب نوع المخالفة يدوياً</label>
-                        <input type="text" x-model="form.ViolationTypeName" placeholder="اكتب نوع المخالفة..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500">
+                        <input type="text" x-model="form.ViolationTypeName" placeholder="اكتب نوع المخالفة..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500">
                     </div>
                     <div class="sm:col-span-2">
                         <label class="block text-xs text-slate-400 mb-1">وصف المخالفة التفصيلي (ViolationDescription)</label>
-                        <textarea x-model="form.ViolationDescription" rows="3" placeholder="أدخل تفاصيل ووصف المخالفة..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500"></textarea>
+                        <textarea x-model="form.ViolationDescription" rows="3" placeholder="أدخل تفاصيل ووصف المخالفة..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500"></textarea>
                     </div>
                 </div>
 
                 <div x-show="activeTab === 'locations'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label class="block text-xs text-slate-400 mb-1">اسم الشارع (StreetName)</label><input type="text" x-model="form.StreetName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">اسم الشارع (StreetName)</label><input type="text" x-model="form.StreetName" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">اسم المنطقة / الحي (DistrictName)</label>
-                        <select x-model="form.DistrictName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                        <select x-model="form.DistrictName" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                             <option value="">-- اختر المنطقة / الحي --</option>
                             <template x-for="d in defaultDistricts" :key="d">
                                 <option :value="d" x-text="d"></option>
                             </template>
                         </select>
                     </div>
-                    <div><label class="block text-xs text-slate-400 mb-1">العنوان التفصيلي (FullAddress)</label><input type="text" x-model="form.FullAddress" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">المعلم المميز (Landmark)</label><input type="text" x-model="form.Landmark" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">العنوان التفصيلي (FullAddress)</label><input type="text" x-model="form.FullAddress" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">المعلم المميز (Landmark)</label><input type="text" x-model="form.Landmark" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
                 </div>
 
                 <div x-show="activeTab === 'execution'" class="space-y-4">
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">حالة التنفيذ (ExecutionStatusName)</label>
-                            <select x-model="form.ExecutionStatusName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                            <select x-model="form.ExecutionStatusName" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                                 <option value="تنفيذ جزئي">تنفيذ جزئي</option>
                                 <option value="تنفيذ كلي">تنفيذ كلي</option>
                                 <option value="موقوف">موقوف</option>
@@ -2051,7 +2045,7 @@ def serve_dashboard():
 
                         <div>
                             <label class="block text-xs text-emerald-400 mb-1 font-bold">حالة المتغير (VerifiableState)</label>
-                            <select x-model="form.VerifiableState" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500">
+                            <select x-model="form.VerifiableState" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500">
                                 <option value="تم الرفع">تم الرفع</option>
                                 <option value="لم يتم الرفع">لم يتم الرفع</option>
                                 <option value="محضر تعذر">محضر تعذر</option>
@@ -2060,32 +2054,32 @@ def serve_dashboard():
 
                         <div>
                             <label class="block text-xs text-amber-400 mb-1 font-bold">رقم محضر التعذر (InabilityReportNumber)</label>
-                            <input type="text" x-model="form.InabilityReportNumber" :disabled="form.VerifiableState !== 'محضر تعذر'" placeholder="أدخل رقم محضر التعذر..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500 disabled:opacity-45">
+                            <input type="text" x-model="form.InabilityReportNumber" :disabled="form.VerifiableState !== 'محضر تعذر'" placeholder="أدخل رقم محضر التعذر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500 disabled:opacity-45">
                         </div>
 
                         <div>
                             <label class="block text-xs text-amber-400 mb-1 font-bold">تاريخ التعذر (InabilityReportDate)</label>
-                            <input type="date" x-model="form.InabilityReportDate" :disabled="form.VerifiableState !== 'محضر تعذر'" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500 disabled:opacity-45">
+                            <input type="date" x-model="form.InabilityReportDate" :disabled="form.VerifiableState !== 'محضر تعذر'" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500 disabled:opacity-45">
                         </div>
 
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">الإجراء (procedure)</label>
-                            <input type="text" x-model="form.procedure" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                            <input type="text" x-model="form.procedure" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                         </div>
 
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">تاريخ التنفيذ (ExecutionDate)</label>
-                            <input type="text" x-model="form.ExecutionDate" placeholder="مثال: 2026-12-02" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                            <input type="text" x-model="form.ExecutionDate" placeholder="مثال: 2026-12-06" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                         </div>
 
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">مستوى التنفيذ (ExecutionLevel)</label>
-                            <input type="text" x-model="form.ExecutionLevel" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                            <input type="text" x-model="form.ExecutionLevel" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                         </div>
 
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">حالة الإغلاق (IsClosed)</label>
-                            <select x-model="form.IsClosed" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                            <select x-model="form.IsClosed" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500">
                                 <option :value="false">مفتوح (لا)</option>
                                 <option :value="true">مغلق (نعم)</option>
                             </select>
@@ -2094,50 +2088,50 @@ def serve_dashboard():
 
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">ملاحظات التنفيذ (Notes)</label>
-                        <textarea x-model="form.ExecNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500"></textarea>
+                        <textarea x-model="form.ExecNotes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500"></textarea>
                     </div>
                 </div>
 
                 <div x-show="activeTab === 'judgements'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">يوجد استئناف (HasAppeal)</label>
-                        <select x-model="form.HasAppeal" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white">
+                        <select x-model="form.HasAppeal" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white">
                             <option :value="false">لا</option>
                             <option :value="true">نعم</option>
                         </select>
                     </div>
-                    <div><label class="block text-xs text-slate-400 mb-1">قرار المحكمة (CourtDecision)</label><input type="text" x-model="form.CourtDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحكمة (CourtDecisionDate)</label><input type="number" step="any" x-model.number="form.CourtDecisionDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم قرار المحافظ (Deputy Governor Decision)</label><input type="number" x-model.number="form.DeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحافظ (Date Deputy Governor's Decision)</label><input type="number" step="any" x-model.number="form.DateDeputyGovernorDecision" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الحكم النهائي (FinalJudgement)</label><input type="number" step="any" x-model.number="form.FinalJudgement" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ الحكم النهائي (FinalJudgementDate)</label><input type="number" step="any" x-model.number="form.FinalJudgementDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">الغرامة (The fine)</label><input type="number" step="any" x-model.number="form.TheFine" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم عدم التنفيذ (NonExecutionNumber)</label><input type="number" x-model.number="form.NonExecutionNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ صدور الإدارة (Department issue date)</label><input type="number" step="any" x-model.number="form.DepartmentIssueDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم الجناية (FelonyNumber)</label><input type="number" step="any" x-model.number="form.FelonyNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs text-slate-400 mb-1">ملاحظات تنفيذ الأحكام (Notes)</label><textarea x-model="form.JudgementNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">قرار المحكمة (CourtDecision)</label><input type="text" x-model="form.CourtDecision" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحكمة (CourtDecisionDate)</label><input type="number" step="any" x-model.number="form.CourtDecisionDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم قرار المحافظ (Deputy Governor Decision)</label><input type="number" x-model.number="form.DeputyGovernorDecision" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ قرار المحافظ (Date Deputy Governor's Decision)</label><input type="number" step="any" x-model.number="form.DateDeputyGovernorDecision" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الحكم النهائي (FinalJudgement)</label><input type="number" step="any" x-model.number="form.FinalJudgement" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ الحكم النهائي (FinalJudgementDate)</label><input type="number" step="any" x-model.number="form.FinalJudgementDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">الغرامة (The fine)</label><input type="number" step="any" x-model.number="form.TheFine" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم عدم التنفيذ (NonExecutionNumber)</label><input type="number" x-model.number="form.NonExecutionNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ صدور الإدارة (Department issue date)</label><input type="number" step="any" x-model.number="form.DepartmentIssueDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم الجناية (FelonyNumber)</label><input type="number" step="any" x-model.number="form.FelonyNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs text-slate-400 mb-1">ملاحظات تنفيذ الأحكام (Notes)</label><textarea x-model="form.JudgementNotes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
 
                 <div x-show="activeTab === 'reconciliation'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label class="block text-xs text-slate-400 mb-1">رقم التصالح (ReconciliationNumber)</label><input type="text" x-model="form.ReconciliationNumber" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ التصالح (ReconciliationDate)</label><input type="text" x-model="form.ReconciliationDate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div><label class="block text-xs text-slate-400 mb-1">مبلغ التصالح (FineAmount)</label><input type="number" step="any" x-model.number="form.FineAmount" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
-                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات التصالح (Notes)</label><textarea x-model="form.ReconNotes" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">رقم التصالح (ReconciliationNumber)</label><input type="text" x-model="form.ReconciliationNumber" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">تاريخ التصالح (ReconciliationDate)</label><input type="text" x-model="form.ReconciliationDate" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div><label class="block text-xs text-slate-400 mb-1">مبلغ التصالح (FineAmount)</label><input type="number" step="any" x-model.number="form.FineAmount" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></div>
+                    <div class="sm:col-span-2"><label class="block text-xs text-slate-400 mb-1">ملاحظات التصالح (Notes)</label><textarea x-model="form.ReconNotes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm"></textarea></div>
                 </div>
 
                 <div x-show="activeTab === 'archive'" class="space-y-4">
-                    <div class="bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-700 text-center space-y-4">
+                    <div class="bg-slate-950 p-4 sm:p-6 rounded-2xl border border-slate-800 text-center space-y-4">
                         <div class="flex justify-between items-center border-b border-slate-800 pb-3 flex-wrap gap-2">
                             <span class="text-sm font-bold text-amber-400 flex items-center gap-2">
                                 <i class="fa-solid fa-box-archive"></i> الأرشيف الفعلي للمستندات
                             </span>
-                            <span class="bg-slate-800 px-3 py-1 rounded-full text-xs font-mono text-slate-300" 
+                            <span class="bg-slate-900 px-3 py-1 rounded-full text-xs font-mono text-slate-300 border border-slate-800" 
                                   x-text="'المستند ' + (archiveList.length > 0 && !archiveList[0].includes('لا توجد') ? archiveIndex + 1 : 0) + ' من ' + (archiveList[0] && archiveList[0].includes('لا توجد') ? 0 : archiveList.length)">
                             </span>
                         </div>
 
-                        <div class="min-h-[420px] bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center relative overflow-auto p-2">
+                        <div class="min-h-[420px] bg-slate-900 rounded-2xl border border-slate-800 flex items-center justify-center relative overflow-auto p-2">
                             <template x-if="archiveList.length > 0 && !archiveList[archiveIndex].includes('لا توجد')">
                                 <div class="text-center space-y-3 w-full h-full flex flex-col items-center justify-center">
                                     <template x-if="archiveList[archiveIndex].match(/\.(jpg|jpeg|png|gif)$/i)">
@@ -2181,10 +2175,10 @@ def serve_dashboard():
                         </div>
 
                         <div class="flex flex-wrap justify-center gap-2 pt-2">
-                            <button @click="prevArchive()" :disabled="archiveList.length <= 1 || archiveList[0].includes('لا توجد')" class="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer shadow">
+                            <button @click="prevArchive()" :disabled="archiveList.length <= 1 || archiveList[0].includes('لا توجد')" class="bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer shadow border border-slate-800">
                                 <i class="fa-solid fa-chevron-right"></i> السابق
                             </button>
-                            <button @click="nextArchive()" :disabled="archiveList.length <= 1 || archiveList[0].includes('لا توجد')" class="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer shadow">
+                            <button @click="nextArchive()" :disabled="archiveList.length <= 1 || archiveList[0].includes('لا توجد')" class="bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer shadow border border-slate-800">
                                 التالي <i class="fa-solid fa-chevron-left"></i>
                             </button>
                             <label class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow flex items-center gap-1.5">
@@ -2199,10 +2193,10 @@ def serve_dashboard():
                 </div>
             </div>
 
-            <div class="bg-slate-800 border-t border-slate-700 px-6 py-3 flex justify-between items-center shrink-0">
+            <div class="bg-slate-900 border-t border-slate-800 px-6 py-3 flex justify-between items-center shrink-0">
                 <div class="text-xs text-slate-400">جميع العمليات موثقة أمنياً عبر رمز الجلسة السيادية.</div>
                 <div class="flex gap-3">
-                    <button @click="closeModal()" class="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer">إلغاء</button>
+                    <button @click="closeModal()" class="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer border border-slate-700">إلغاء</button>
                     <button @click="saveCase()" :disabled="isSaving" class="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 px-6 py-2 rounded-xl text-sm font-semibold shadow cursor-pointer flex items-center gap-2">
                         <span x-show="isSaving"><i class="fa-solid fa-spinner fa-spin"></i></span>
                         <span x-text="isSaving ? 'جاري الحفظ...' : 'حفظ وتوثيق أمني'"></span>
@@ -2215,13 +2209,13 @@ def serve_dashboard():
 
     <!-- Modal النسخة الاحتياطية -->
     <div x-show="showBackupModal" x-cloak class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-        <div class="bg-slate-800 border border-slate-700 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden" @click.away="showBackupModal = false">
-            <div class="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden" @click.away="showBackupModal = false">
+            <div class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
                 <h3 class="text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-database text-emerald-400"></i> إدارة النسخ الاحتياطي لقاعدة البيانات</h3>
                 <button @click="showBackupModal = false" class="text-slate-400 hover:text-white text-xl cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="p-6 space-y-6">
-                <div class="bg-slate-900 border border-slate-700 p-5 rounded-2xl flex items-center justify-between">
+                <div class="bg-slate-950 border border-slate-800 p-5 rounded-2xl flex items-center justify-between">
                     <div>
                         <h4 class="text-sm font-bold text-white">إنشاء نسخة احتياطية جديدة</h4>
                         <p class="text-xs text-slate-400 mt-0.5">حفظ نسخة كاملة من قاعدة بيانات PostgreSQL في المجلد المخصص</p>
@@ -2230,14 +2224,14 @@ def serve_dashboard():
                 </div>
                 <div class="space-y-3">
                     <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider">النسخ الاحتياطية المتوفرة على القرص</h4>
-                    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-h-60 overflow-y-auto divide-y divide-slate-800">
+                    <div class="bg-slate-950 border border-slate-800 rounded-2xl max-h-60 overflow-y-auto divide-y divide-slate-800/70">
                         <template x-for="b in backupsList" :key="b.filename">
-                            <div class="p-4 flex items-center justify-between hover:bg-slate-800/50">
+                            <div class="p-4 flex items-center justify-between hover:bg-slate-900/50">
                                 <div>
                                     <div class="text-sm font-bold text-emerald-400 font-mono" x-text="b.filename"></div>
                                     <div class="text-xs text-slate-400 mt-0.5" x-text="'الحجم: ' + b.size + ' | التوقيت: ' + b.time"></div>
                                 </div>
-                                <a :href="'/api/admin/backup/download/' + b.filename + '?token=' + authToken" target="_blank" class="bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition border border-blue-500/30 flex items-center gap-1 cursor-pointer"><i class="fa-solid fa-download"></i> تحميل</a>
+                                <a :href="'/api/admin/backup/download/' + b.filename + '?token=' + authToken" target="_blank" class="bg-blue-600/15 hover:bg-blue-600 text-blue-300 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition border border-blue-500/30 flex items-center gap-1 cursor-pointer"><i class="fa-solid fa-download"></i> تحميل</a>
                             </div>
                         </template>
                         <template x-if="backupsList.length === 0">
@@ -2251,21 +2245,21 @@ def serve_dashboard():
 
     <!-- Modal إدارة المستخدمين -->
     <div x-show="showUsersModal" x-cloak class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-        <div class="bg-slate-800 border border-slate-700 w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden my-4" @click.away="showUsersModal = false">
-            <div class="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden my-4" @click.away="showUsersModal = false">
+            <div class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
                 <h3 class="text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-users-gear text-indigo-400"></i> لوحة التحكم السيادية لإدارة المستخدمين والصلاحيات (RBAC)</h3>
                 <button @click="showUsersModal = false" class="text-slate-400 hover:text-white text-xl cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
-                <div class="bg-slate-900 border border-slate-700 p-5 rounded-2xl space-y-4">
+                <div class="bg-slate-950 border border-slate-800 p-5 rounded-2xl space-y-4">
                     <h4 class="text-xs font-bold text-indigo-400 uppercase tracking-wider" x-text="userEditMode ? 'تعديل بيانات المستخدم' : 'إضافة مستخدم جديد للنظام'"></h4>
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div><label class="block text-xs text-slate-400 mb-1">اسم المستخدم</label><input type="text" x-model="userForm.Username" :disabled="userEditMode" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">الاسم الكامل</label><input type="text" x-model="userForm.FullName" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"></div>
-                        <div><label class="block text-xs text-slate-400 mb-1">كلمة المرور</label><input type="password" x-model="userForm.Password" placeholder="اتركه فارغاً لعدم التغيير" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">اسم المستخدم</label><input type="text" x-model="userForm.Username" :disabled="userEditMode" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">الاسم الكامل</label><input type="text" x-model="userForm.FullName" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white"></div>
+                        <div><label class="block text-xs text-slate-400 mb-1">كلمة المرور</label><input type="password" x-model="userForm.Password" placeholder="اتركه فارغاً لعدم التغيير" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white"></div>
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">الصلاحية (Role)</label>
-                            <select x-model="userForm.Role" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                            <select x-model="userForm.Role" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white">
                                 <option value="Admin">مدير النظام (Admin)</option>
                                 <option value="Supervisor">مشرف (Supervisor)</option>
                                 <option value="DataEntry">مدخل بيانات (DataEntry)</option>
@@ -2278,16 +2272,16 @@ def serve_dashboard():
                             <input type="checkbox" x-model="userForm.IsActive" class="w-4 h-4 rounded accent-blue-600"> الحساب نشط وفعال
                         </label>
                         <div class="flex gap-2">
-                            <button @click="resetUserForm()" x-show="userEditMode" class="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded-xl text-xs font-bold text-white">إلغاء</button>
+                            <button @click="resetUserForm()" x-show="userEditMode" class="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-xs font-bold text-white">إلغاء</button>
                             <button @click="saveUser()" class="bg-indigo-600 hover:bg-indigo-500 px-5 py-2 rounded-xl text-xs font-bold text-white shadow" x-text="userEditMode ? 'حفظ التعديلات' : 'إضافة المستخدم'"></button>
                         </div>
                     </div>
                 </div>
 
-                <div class="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden">
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden">
                     <table class="w-full text-right text-xs">
                         <thead>
-                            <tr class="bg-slate-800 border-b border-slate-700 text-slate-400">
+                            <tr class="bg-slate-900 border-b border-slate-800 text-slate-400">
                                 <th class="p-3">#</th>
                                 <th class="p-3">اسم المستخدم</th>
                                 <th class="p-3">الاسم الكامل</th>
@@ -2297,9 +2291,9 @@ def serve_dashboard():
                                 <th class="p-3 text-center">الإجراءات</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-800">
+                        <tbody class="divide-y divide-slate-800/70">
                             <template x-for="u in usersList" :key="u.UserID">
-                                <tr class="hover:bg-slate-800/50">
+                                <tr class="hover:bg-slate-900/50">
                                     <td class="p-3 text-slate-500" x-text="u.UserID"></td>
                                     <td class="p-3 font-bold text-indigo-300" x-text="u.Username"></td>
                                     <td class="p-3 text-slate-200" x-text="u.FullName || '-'"></td>
@@ -2308,8 +2302,8 @@ def serve_dashboard():
                                     <td class="p-3 text-slate-400 font-mono text-[11px]" x-text="u.CreatedAt || '-'"></td>
                                     <td class="p-3 text-center">
                                         <div class="flex justify-center gap-1.5">
-                                            <button @click="editUser(u)" class="bg-amber-600/20 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-1 rounded text-xs transition" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
-                                            <button @click="deleteUser(u.UserID)" class="bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white px-2 py-1 rounded text-xs transition" title="حذف"><i class="fa-solid fa-trash"></i></button>
+                                            <button @click="editUser(u)" class="bg-amber-600/15 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-1 rounded text-xs transition" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            <button @click="deleteUser(u.UserID)" class="bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white px-2 py-1 rounded text-xs transition" title="حذف"><i class="fa-solid fa-trash"></i></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -2323,8 +2317,8 @@ def serve_dashboard():
 
     <!-- Modal سجل التدقيق الأمني -->
     <div x-show="showAuditModal" x-cloak class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-        <div class="bg-slate-800 border border-slate-700 w-full max-w-6xl rounded-3xl shadow-2xl overflow-hidden my-4" @click.away="showAuditModal = false">
-            <div class="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-6xl rounded-3xl shadow-2xl overflow-hidden my-4" @click.away="showAuditModal = false">
+            <div class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
                 <h3 class="text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-user-shield text-purple-400"></i> لوحة تتبع نشاط المستخدمين والتدقيق الأمني (Audit Trail)</h3>
                 <button @click="showAuditModal = false" class="text-slate-400 hover:text-white text-xl cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -2333,27 +2327,27 @@ def serve_dashboard():
                     <h4 class="text-xs font-bold text-purple-400 uppercase tracking-wider mb-3">إحصائيات نشاط الموظفين وسجلات الإدخال</h4>
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         <template x-for="(statsObj, uname) in auditSummary" :key="uname">
-                            <div class="bg-slate-900 border border-slate-700 p-4 rounded-2xl space-y-3 shadow">
+                            <div class="bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-3 shadow">
                                 <div class="flex justify-between items-center border-b border-slate-800 pb-2">
                                     <span class="font-bold text-emerald-400 text-sm flex items-center gap-1.5"><i class="fa-solid fa-user-tie"></i> <span x-text="uname"></span></span>
                                     <span class="bg-purple-600/20 text-purple-300 px-2.5 py-0.5 rounded-full text-xs font-bold" x-text="'إجمالي السجلات: ' + (statsObj.TOTAL_ADDED_RECORDS || 0)"></span>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 text-xs">
-                                    <div class="bg-slate-800 p-2 rounded-xl"><span class="text-slate-400 block">إدخال (INSERT):</span><span class="text-blue-400 font-bold text-sm" x-text="statsObj.INSERT || 0"></span></div>
-                                    <div class="bg-slate-800 p-2 rounded-xl"><span class="text-slate-400 block">تعديل (UPDATE):</span><span class="text-amber-400 font-bold text-sm" x-text="statsObj.UPDATE || 0"></span></div>
-                                    <div class="bg-slate-800 p-2 rounded-xl"><span class="text-slate-400 block">حذف (DELETE):</span><span class="text-rose-400 font-bold text-sm" x-text="statsObj.DELETE || 0"></span></div>
-                                    <div class="bg-slate-800 p-2 rounded-xl"><span class="text-slate-400 block">دخول (LOGIN):</span><span class="text-emerald-400 font-bold text-sm" x-text="statsObj.LOGIN || 0"></span></div>
+                                    <div class="bg-slate-900 p-2 rounded-xl"><span class="text-slate-400 block">إدخال (INSERT):</span><span class="text-blue-400 font-bold text-sm" x-text="statsObj.INSERT || 0"></span></div>
+                                    <div class="bg-slate-900 p-2 rounded-xl"><span class="text-slate-400 block">تعديل (UPDATE):</span><span class="text-amber-400 font-bold text-sm" x-text="statsObj.UPDATE || 0"></span></div>
+                                    <div class="bg-slate-900 p-2 rounded-xl"><span class="text-slate-400 block">حذف (DELETE):</span><span class="text-rose-400 font-bold text-sm" x-text="statsObj.DELETE || 0"></span></div>
+                                    <div class="bg-slate-900 p-2 rounded-xl"><span class="text-slate-400 block">دخول (LOGIN):</span><span class="text-emerald-400 font-bold text-sm" x-text="statsObj.LOGIN || 0"></span></div>
                                 </div>
                             </div>
                         </template>
                     </div>
                 </div>
 
-                <div class="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden">
-                    <div class="bg-slate-800 px-4 py-3 border-b border-slate-700 text-xs font-bold text-slate-300">سجل العمليات الأخير المفصل</div>
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden">
+                    <div class="bg-slate-900 px-4 py-3 border-b border-slate-800 text-xs font-bold text-slate-300">سجل العمليات الأخير المفصل</div>
                     <table class="w-full text-right text-xs">
                         <thead>
-                            <tr class="bg-slate-800/60 border-b border-slate-700 text-slate-400">
+                            <tr class="bg-slate-900/60 border-b border-slate-800 text-slate-400">
                                 <th class="p-3">#</th>
                                 <th class="p-3">المستخدم</th>
                                 <th class="p-3">نوع العملية</th>
@@ -2362,9 +2356,9 @@ def serve_dashboard():
                                 <th class="p-3">التوقيت</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-800">
+                        <tbody class="divide-y divide-slate-800/70">
                             <template x-for="log in auditLogs" :key="log.LogID">
-                                <tr class="hover:bg-slate-800/50">
+                                <tr class="hover:bg-slate-900/50">
                                     <td class="p-3 text-slate-500" x-text="log.LogID"></td>
                                     <td class="p-3 font-bold text-emerald-400" x-text="log.Username"></td>
                                     <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-400" x-text="log.ActionType"></span></td>
@@ -2389,8 +2383,8 @@ def serve_dashboard():
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
-                isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true, clusterEnabled: true, mapCursorCoords: 'Lat: -- | Lon: --',
-                map: null, markersGroup: null, markersByCaseId: {}, chartInstance: null,
+                isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true, mapCursorCoords: 'Lat: -- | Lon: --',
+                map: null, markersLayer: null, markersByCaseId: {}, chartInstance: null,
                 currentLayer: 'satellite', satelliteLayer: null, labelsLayer: null, streetsLayer: null, mapOfflineNotice: false,
                 archiveList: [], archiveIndex: 0,
                 auditSummary: {}, auditLogs: [],
@@ -2511,14 +2505,28 @@ def serve_dashboard():
                             datasets: [{
                                 data: values,
                                 backgroundColor: ['#10b981', '#0ea5e9', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
-                                borderColor: '#1e293b',
-                                borderWidth: 2
+                                borderColor: '#0f172a',
+                                borderWidth: 2,
+                                hoverOffset: 8
                             }]
                         },
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
-                            plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { family: 'Cairo', size: 11 } } } },
+                            cutout: '52%',
+                            radius: '92%',
+                            layout: { padding: { top: 2, bottom: 2, left: 2, right: 2 } },
+                            plugins: {
+                                legend: {
+                                    position: 'bottom',
+                                    labels: {
+                                        color: '#cbd5e1',
+                                        boxWidth: 11,
+                                        padding: 10,
+                                        font: { family: 'Cairo', size: 11.5, weight: '600' }
+                                    }
+                                }
+                            },
                             onClick: (_, elements) => {
                                 if (elements && elements.length > 0) {
                                     const clickedLabel = labels[elements[0].index];
@@ -2549,68 +2557,67 @@ def serve_dashboard():
                     } catch(e) {}
                     finally { this.loading = false; }
                 },
-                getPinColorByStatus(statusName, isClosed, verifiable) {
+                getPinThemeByStatus(statusName, isClosed, verifiable) {
                     const st = String(statusName || '').trim();
                     const vr = String(verifiable || '').trim();
-                    if (st.includes('تنفيذ كلي') || st.includes('تم التنفيذ')) return '#10b981'; // أخضر
-                    if (st.includes('تنفيذ جزئي')) return '#0ea5e9'; // أزرق سماوي
-                    if (st.includes('موقوف') || st.includes('مراجعة') || st.includes('تصالح') || st.includes('أمنية')) return '#f59e0b'; // كهرماني
-                    if (st.includes('لم يتم') || vr.includes('تعذر') || isClosed) return '#f43f5e'; // أحمر قرمزي
-                    return '#6366f1'; // نيلي افتراضي
+                    if (st.includes('تنفيذ كلي') || st.includes('تم التنفيذ')) {
+                        return { top: '#34d399', bottom: '#059669', core: '#047857' };
+                    }
+                    if (st.includes('تنفيذ جزئي')) {
+                        return { top: '#38bdf8', bottom: '#0284c7', core: '#0369a1' };
+                    }
+                    if (st.includes('موقوف') || st.includes('مراجعة') || st.includes('تصالح') || st.includes('أمنية')) {
+                        return { top: '#fbbf24', bottom: '#d97706', core: '#b45309' };
+                    }
+                    if (st.includes('لم يتم') || vr.includes('تعذر') || isClosed) {
+                        return { top: '#fb7185', bottom: '#e11d48', core: '#be123c' };
+                    }
+                    return { top: '#818cf8', bottom: '#4f46e5', core: '#3730a3' };
                 },
-                createPinIcon(color, isSelected = false) {
-                    const selClass = isSelected ? 'pin-selected' : '';
+                createCleanPinIcon(theme, isSelected = false, uid = '') {
+                    const activeClass = isSelected ? 'is-active' : '';
+                    const gradId = `pinGrad_${uid || 'def'}`;
                     return L.divIcon({
-                        className: 'custom-map-pin',
+                        className: 'clean-pin-marker',
                         html: `
-                            <div class="pin-wrapper ${selClass}">
-                                <svg viewBox="0 0 32 42" width="30" height="40" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M16 1C8.268 1 2 7.268 2 15c0 10.25 14 26 14 26s14-15.75 14-26C30 7.268 23.732 1 16 1z"
-                                          fill="${color}" stroke="#ffffff" stroke-width="2.2"/>
-                                    <circle cx="16" cy="15" r="5.5" fill="#ffffff"/>
-                                    <circle cx="16" cy="15" r="2.5" fill="${color}"/>
+                            <div class="clean-pin-box ${activeClass}">
+                                <svg viewBox="0 0 28 38" width="28" height="38" xmlns="http://www.w3.org/2000/svg">
+                                    <defs>
+                                        <linearGradient id="${gradId}" x1="0%" y1="0%" x2="0%" y2="100%">
+                                            <stop offset="0%" stop-color="${theme.top}" />
+                                            <stop offset="100%" stop-color="${theme.bottom}" />
+                                        </linearGradient>
+                                    </defs>
+                                    <ellipse cx="14" cy="35.5" rx="4.5" ry="1.6" fill="rgba(15,23,42,0.38)" />
+                                    <path d="M14 1.5C7.925 1.5 3 6.425 3 12.5c0 8.35 11 21.5 11 21.5s11-13.15 11-21.5C25 6.425 20.075 1.5 14 1.5z"
+                                          fill="url(#${gradId})" />
+                                    <circle cx="14" cy="12.2" r="4.6" fill="rgba(255,255,255,0.92)" />
+                                    <circle cx="14" cy="12.2" r="2.1" fill="${theme.core}" />
                                 </svg>
                             </div>
                         `,
-                        iconSize: [30, 40],
-                        iconAnchor: [15, 40],
-                        popupAnchor: [0, -36]
+                        iconSize: [28, 38],
+                        iconAnchor: [14, 36],
+                        popupAnchor: [0, -32]
                     });
-                },
-                rebuildMarkersLayer() {
-                    if (!this.map) return;
-                    if (this.markersGroup && this.map.hasLayer(this.markersGroup)) {
-                        this.map.removeLayer(this.markersGroup);
-                    }
-                    if (this.clusterEnabled && typeof L.markerClusterGroup === 'function') {
-                        this.markersGroup = L.markerClusterGroup({
-                            showCoverageOnHover: false,
-                            maxClusterRadius: 48,
-                            spiderfyOnMaxZoom: true
-                        });
-                    } else {
-                        this.markersGroup = L.layerGroup();
-                    }
-                    this.map.addLayer(this.markersGroup);
-                },
-                toggleClustering() {
-                    this.clusterEnabled = !this.clusterEnabled;
-                    this.updateMapPins(this.tableData);
                 },
                 updateMapPins(rows) {
                     if (!this.map || typeof L === 'undefined') return;
-                    this.rebuildMarkersLayer();
+                    if (!this.markersLayer) {
+                        this.markersLayer = L.layerGroup().addTo(this.map);
+                    }
+                    this.markersLayer.clearLayers();
                     this.markersByCaseId = {};
                     let count = 0;
                     const bounds = [];
 
-                    (rows || []).forEach(r => {
+                    (rows || []).forEach((r, idx) => {
                         const lat = parseFloat(r.Latitude);
                         const lon = parseFloat(r.Longitude);
                         if (!Number.isNaN(lat) && !Number.isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
                             const isSel = (this.selectedCaseId === r.CaseID);
-                            const color = this.getPinColorByStatus(r.ExecutionStatusName, r.IsClosed, r.VerifiableState);
-                            const pinIcon = this.createPinIcon(color, isSel);
+                            const theme = this.getPinThemeByStatus(r.ExecutionStatusName, r.IsClosed, r.VerifiableState);
+                            const pinIcon = this.createCleanPinIcon(theme, isSel, `${r.CaseID || idx}`);
 
                             const popupHtml = `
                                 <div class="text-xs leading-6 min-w-[210px]">
@@ -2623,14 +2630,16 @@ def serve_dashboard():
                                 </div>
                             `;
 
-                            const marker = L.marker([lat, lon], { icon: pinIcon, zIndexOffset: isSel ? 500 : 0 })
-                                .bindPopup(popupHtml);
+                            const marker = L.marker([lat, lon], {
+                                icon: pinIcon,
+                                zIndexOffset: isSel ? 500 : 0
+                            }).bindPopup(popupHtml);
 
                             marker.on('click', () => {
                                 this.selectedCaseId = r.CaseID;
                             });
 
-                            this.markersGroup.addLayer(marker);
+                            marker.addTo(this.markersLayer);
                             this.markersByCaseId[r.CaseID] = marker;
                             bounds.push([lat, lon]);
                             count++;
@@ -2639,7 +2648,7 @@ def serve_dashboard():
 
                     this.activeMapPinsCount = count;
                     if (this.shouldAutoFitMap && bounds.length > 0 && this.map._loaded) {
-                        this.map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
                         this.shouldAutoFitMap = false;
                     }
                 },
@@ -2659,7 +2668,7 @@ def serve_dashboard():
                     }
                 },
                 fitAllVisiblePins() {
-                    if (!this.map || !this.markersGroup) return;
+                    if (!this.map) return;
                     const bounds = L.latLngBounds([]);
                     (this.tableData || []).forEach(r => {
                         const lat = parseFloat(r.Latitude);
@@ -2667,7 +2676,7 @@ def serve_dashboard():
                         if (!Number.isNaN(lat) && !Number.isNaN(lon)) bounds.extend([lat, lon]);
                     });
                     if (bounds.isValid()) {
-                        this.map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
                     }
                 },
                 switchMapLayer(layerName) {
@@ -2890,7 +2899,7 @@ def serve_dashboard():
                         window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize(); });
 
                         this.satelliteLayer.addTo(this.map);
-                        this.rebuildMarkersLayer();
+                        this.markersLayer = L.layerGroup().addTo(this.map);
                         setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
                     } catch(e) {
                         this.mapOfflineNotice = true;
@@ -2982,147 +2991,157 @@ def serve_dashboard():
                     if (this.isSaving) return;
                     this.isSaving = true;
                     try {
-                        let payloadToSend = Object.assign({}, this.form);
-                        const numFields = [
-                            'SerialNo', 'year', 'AreaSize', 'CourtDecisionDate',
-                            'DeputyGovernorDecision', 'DateDeputyGovernorDecision',
-                            'FinalJudgement', 'FinalJudgementDate', 'TheFine',
-                            'NonExecutionNumber', 'DepartmentIssueDate', 'FelonyNumber', 'FineAmount'
-                        ];
-                        numFields.forEach(k => {
-                            if (payloadToSend[k] === '' || (typeof payloadToSend[k] === 'number' && Number.isNaN(payloadToSend[k]))) {
-                                payloadToSend[k] = null;
-                            }
+                        let url = this.isEditMode ? `/api/cases/${this.currentCaseId}` : `/api/cases`;
+                        let method = this.isEditMode ? 'PUT' : 'POST';
+                        let payload = Object.assign({}, this.form);
+                        if (payload.SerialNo === "" || payload.SerialNo === null || Number.isNaN(Number(payload.SerialNo))) payload.SerialNo = null;
+                        else payload.SerialNo = Number(payload.SerialNo);
+                        if (payload.year === "" || payload.year === null || Number.isNaN(Number(payload.year))) payload.year = null;
+                        else payload.year = Number(payload.year);
+                        if (payload.AreaSize === "" || payload.AreaSize === null || Number.isNaN(Number(payload.AreaSize))) payload.AreaSize = null;
+                        else payload.AreaSize = Number(payload.AreaSize);
+                        if (payload.FineAmount === "" || payload.FineAmount === null || Number.isNaN(Number(payload.FineAmount))) payload.FineAmount = null;
+                        else payload.FineAmount = Number(payload.FineAmount);
+                        if (payload.OffenderNationalID === "" || payload.OffenderNationalID === null) payload.OffenderNationalID = null;
+                        else payload.OffenderNationalID = String(payload.OffenderNationalID).trim();
+                        if (payload.Phone === "" || payload.Phone === null) payload.Phone = null;
+                        else payload.Phone = String(payload.Phone).trim();
+                        ['CourtDecisionDate','DeputyGovernorDecision','DateDeputyGovernorDecision','FinalJudgement','FinalJudgementDate','TheFine','NonExecutionNumber','DepartmentIssueDate','FelonyNumber'].forEach(k => {
+                            if (payload[k] === "" || payload[k] === null || Number.isNaN(Number(payload[k]))) payload[k] = null;
+                            else payload[k] = Number(payload[k]);
                         });
-                        if (payloadToSend.OffenderNationalID !== null && payloadToSend.OffenderNationalID !== undefined) {
-                            payloadToSend.OffenderNationalID = String(payloadToSend.OffenderNationalID).trim() || null;
-                        }
-                        if (payloadToSend.Phone !== null && payloadToSend.Phone !== undefined) {
-                            payloadToSend.Phone = String(payloadToSend.Phone).trim() || null;
+                        if (payload.VerifiableState !== 'محضر تعذر') {
+                            payload.InabilityReportNumber = '';
+                            payload.InabilityReportDate = '';
+                        } else if (!payload.InabilityReportDate) {
+                            payload.InabilityReportDate = '';
                         }
 
-                        let url = this.isEditMode ? `/api/cases/${this.currentCaseId}` : `/api/cases`;
                         let res = await fetch(url, {
-                            method: this.isEditMode ? 'PUT' : 'POST',
+                            method: method,
                             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this.authToken },
-                            body: JSON.stringify(payloadToSend)
+                            body: JSON.stringify(payload)
                         });
-                        let result = await res.json();
-                        if (res.ok && result.status === 'success') {
-                            alert("✔ " + result.message);
-                            this.closeModal(); 
-                            this.loadData(this.currentPage); 
+                        let rawText = await res.text();
+                        let data = {};
+                        try { data = JSON.parse(rawText); } catch(_) { data = { message: rawText }; }
+                        if (res.ok && data.status === 'success') {
+                            alert("✔ " + data.message);
+                            this.closeModal();
+                            this.shouldAutoFitMap = true;
+                            this.loadData(this.currentPage);
                             this.loadStats();
-                        } else { 
-                            alert(result.detail || result.message || "خطأ في حفظ المحضر"); 
-                            this.isSaving = false;
+                        } else {
+                            alert("⚠ " + (data.detail || data.message || `خطأ من الخادم (${res.status})`));
                         }
-                    } catch (e) { 
-                        alert("خطأ في الاتصال بالخادم"); 
+                    } catch (e) {
+                        alert("خطأ أثناء حفظ البيانات: " + (e && e.message ? e.message : e));
+                    } finally {
                         this.isSaving = false;
                     }
                 },
-                async deleteCase(caseId) {
-                    if (confirm("هل أنت متأكد من الحذف وتوثيق العملية في سجل التدقيق؟")) {
+                async deleteCase(id) {
+                    if (confirm("هل أنت متأكد من حذف هذا السجل نهائياً؟ سيتم توثيق العملية أمنياً.")) {
                         try {
-                            let res = await fetch(`/api/cases/${caseId}`, {
+                            let res = await fetch(`/api/cases/${id}`, {
                                 method: 'DELETE',
                                 headers: { 'Authorization': 'Bearer ' + this.authToken }
                             });
-                            let result = await res.json();
-                            if (res.ok && result.status === 'success') {
-                                if (this.selectedCaseId === caseId) this.selectedCaseId = null;
-                                this.loadData(this.currentPage); this.loadStats(); alert(result.message);
-                            } else { alert(result.detail || result.message || "تعذر الحذف"); }
-                        } catch(e) { alert("خطأ في الاتصال"); }
+                            let rawText = await res.text();
+                            let data = {};
+                            try { data = JSON.parse(rawText); } catch(_) { data = { message: rawText }; }
+                            if (res.ok && data.status === 'success') {
+                                if (this.selectedCaseId === id) this.selectedCaseId = null;
+                                alert("✔ " + data.message);
+                                this.loadData(this.currentPage);
+                                this.loadStats();
+                            } else {
+                                alert("⚠ " + (data.detail || data.message || `تعذر الحذف (${res.status})`));
+                            }
+                        } catch (e) {
+                            alert("خطأ أثناء الحذف: " + (e && e.message ? e.message : e));
+                        }
                     }
                 },
-                async downloadFileSecurely(endpoint, filename) {
-                    if (this.isExporting) return;
+                async downloadProtectedFile(endpointUrl, fallbackFilename) {
                     this.isExporting = true;
                     try {
-                        let qs = this.buildFilterQueryString();
-                        let url = qs ? `${endpoint}?${qs}` : endpoint;
-                        let res = await fetch(url, {
+                        const res = await fetch(endpointUrl, {
+                            method: 'GET',
                             headers: { 'Authorization': 'Bearer ' + this.authToken }
                         });
                         if (!res.ok) {
-                            let errData = null;
-                            try { errData = await res.json(); } catch(_) {}
-                            alert((errData && errData.detail) || "فشل عملية التصدير، تأكد من الصلاحيات أو البيانات");
+                            let errMsg = `فشل التصدير (${res.status})`;
+                            try {
+                                const errJson = await res.json();
+                                if (errJson.detail) errMsg = errJson.detail;
+                            } catch (_) {}
+                            alert("⚠ " + errMsg);
                             return;
                         }
-                        let blob = await res.blob();
-                        let downloadUrl = window.URL.createObjectURL(blob);
-                        let link = document.createElement('a');
-                        link.href = downloadUrl;
-                        link.download = filename;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                        setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 1500);
-                    } catch(e) {
-                        alert("حدث خطأ أثناء تنزيل الملف");
+                        const blob = await res.blob();
+                        const disposition = res.headers.get('Content-Disposition') || '';
+                        let filename = fallbackFilename;
+                        const utfMatch = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+                        const plainMatch = disposition.match(/filename="([^"]+)"/i);
+                        if (utfMatch && utfMatch[1]) {
+                            filename = decodeURIComponent(utfMatch[1]);
+                        } else if (plainMatch && plainMatch[1]) {
+                            filename = plainMatch[1];
+                        }
+                        const objectUrl = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = objectUrl;
+                        a.download = filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => window.URL.revokeObjectURL(objectUrl), 10000);
+                    } catch (e) {
+                        alert("حدث خطأ أثناء تحميل الملف: " + (e && e.message ? e.message : e));
                     } finally {
                         this.isExporting = false;
                     }
                 },
                 exportToExcel() {
-                    let dStr = new Date().toISOString().slice(0, 10);
-                    this.downloadFileSecurely('/api/cases/export-excel', `Sovereign_Violations_Report_${dStr}.xlsx`);
+                    const qs = this.buildFilterQueryString();
+                    this.downloadProtectedFile(`/api/cases/export-excel?${qs}`, 'Sovereign_Violations_Report.xlsx');
                 },
                 exportToPDF() {
-                    let dStr = new Date().toISOString().slice(0, 10);
-                    this.downloadFileSecurely('/api/cases/export-pdf', `Sovereign_Violations_Report_${dStr}.pdf`);
+                    const qs = this.buildFilterQueryString();
+                    this.downloadProtectedFile(`/api/cases/export-pdf?${qs}`, 'Sovereign_Violations_Report.pdf');
+                },
+                exportToKML() {
+                    const qs = this.buildFilterQueryString();
+                    this.downloadProtectedFile(`/api/cases/export-kml?${qs}`, 'Sovereign_Violations.kml');
                 },
                 async printFilteredReport() {
-                    if (this.isExporting) return;
                     this.isExporting = true;
                     try {
-                        let qs = this.buildFilterQueryString();
-                        let joiner = qs ? '&' : '';
-                        let url = `/api/cases/search?${qs}${joiner}page=1&limit=500`;
-                        let res = await fetch(url, {
+                        const qs = this.buildFilterQueryString();
+                        const joiner = qs ? '&' : '';
+                        const res = await fetch(`/api/cases/search?${qs}${joiner}page=1&limit=200`, {
                             headers: { 'Authorization': 'Bearer ' + this.authToken }
                         });
-                        let data = await res.json();
+                        const data = await res.json();
                         if (!res.ok || data.status !== 'success') {
                             alert(data.detail || "تعذر تجهيز بيانات الطباعة");
                             return;
                         }
-                        let rows = data.data || [];
-                        if (rows.length === 0) {
-                            alert("لا توجد سجلات مطابقة للفلاتر الحالية لطباعتها");
-                            return;
-                        }
-                        let printWin = window.open('', '_blank', 'width=1200,height=800');
+                        const rows = data.data || [];
+                        const printWin = window.open('', '_blank', 'width=1100,height=800');
                         if (!printWin) {
-                            alert("يرجى السماح بفتح النوافذ المنبثقة (Pop-ups) في المتصفح لإتمام الطباعة");
+                            alert("يرجى السماح بالنوافذ المنبثقة (Pop-ups) لفتح صفحة الطباعة");
                             return;
                         }
-                        let filterSummary = [
-                            this.searchVarCode ? `كود المتغير: ${this.searchVarCode}` : '',
-                            this.searchCaseNo ? `رقم المحضر: ${this.searchCaseNo}` : '',
-                            this.searchDecisionNo ? `قرار المحافظ: ${this.searchDecisionNo}` : '',
-                            this.searchNationalID ? `الرقم القومي: ${this.searchNationalID}` : '',
-                            this.searchOffender ? `المخالف: ${this.searchOffender}` : '',
-                            this.searchAddress ? `العنوان: ${this.searchAddress}` : '',
-                            this.districtFilter ? `المنطقة: ${this.districtFilter}` : '',
-                            this.verifiableFilter ? `حالة المتغير: ${this.verifiableFilter}` : '',
-                            this.statusFilter ? `الحالة: ${this.statusFilter}` : '',
-                            this.vtypeFilter ? `نوع المخالفة: ${this.vtypeFilter}` : '',
-                            this.yearFilter ? `السنة: ${this.yearFilter}` : '',
-                            this.searchQuery ? `بحث عام: ${this.searchQuery}` : ''
-                        ].filter(Boolean).join(' | ') || 'جميع السجلات';
-
-                        let trHtml = rows.map((r, i) => `
+                        const rowsHtml = rows.map((r, i) => `
                             <tr>
                                 <td>${i + 1}</td>
-                                <td>${r.VariableCode || '-'}</td>
-                                <td>${r.CaseNumber || '-'}</td>
-                                <td>${r.DecisionNumber || '-'}</td>
-                                <td>${r.OffenderName || 'غير مسجل'}<br><small>${r.OffenderNationalID || ''}</small></td>
-                                <td>${r.FullAddress || r.OffenderAddress || '-'}<br><small>${(r.Latitude && r.Longitude) ? (r.Latitude + ', ' + r.Longitude) : ''}</small></td>
+                                <td class="mono">${r.VariableCode || '-'}</td>
+                                <td class="mono">${r.CaseNumber || '-'}</td>
+                                <td class="mono">${r.DecisionNumber || '-'}</td>
+                                <td>${r.OffenderName || 'غير مسجل'}</td>
+                                <td>${r.FullAddress || r.OffenderAddress || '-'}</td>
                                 <td>${r.ViolationTypeName || '-'}</td>
                                 <td>${r.year || '-'}</td>
                                 <td>${r.ExecutionStatusName || '-'}</td>
@@ -3134,24 +3153,27 @@ def serve_dashboard():
                             <html lang="ar" dir="rtl">
                             <head>
                                 <meta charset="UTF-8">
-                                <title>طباعة تقرير المحاضر والمخالفات</title>
+                                <title>تقرير طباعة المحاضر والمخالفات</title>
                                 <style>
-                                    body { font-family: 'Cairo', Arial, sans-serif; direction: rtl; margin: 20px; color: #111; }
-                                    h2 { margin: 0 0 8px 0; font-size: 18px; text-align: center; }
-                                    .meta { font-size: 12px; margin-bottom: 14px; padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; }
-                                    table { width: 100%; border-collapse: collapse; font-size: 11px; }
-                                    th, td { border: 1px solid #64748b; padding: 6px 8px; text-align: center; vertical-align: middle; }
-                                    th { background: #1e293b; color: #fff; }
+                                    body { font-family: 'Cairo', Tahoma, Arial, sans-serif; margin: 20px; color: #0f172a; }
+                                    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
+                                    h1 { font-size: 18px; margin: 0; }
+                                    .meta { font-size: 12px; color: #475569; }
+                                    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                                    th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: center; }
+                                    th { background: #0f172a; color: #fff; }
                                     tr:nth-child(even) { background: #f8fafc; }
-                                    @media print { @page { size: A4 landscape; margin: 12mm; } }
+                                    .mono { font-family: monospace; }
+                                    @media print { .no-print { display: none; } }
                                 </style>
                             </head>
                             <body>
-                                <h2>تقرير المحاضر والمخالفات - المنظومة السيادية المؤمنة</h2>
-                                <div class="meta">
-                                    <strong>الفلاتر المطبقة:</strong> ${filterSummary}  | 
-                                    <strong>إجمالي النتائج المفلترة:</strong> ${data.total}  | 
-                                    <strong>المعروض في الطباعة:</strong> ${rows.length} سجل
+                                <div class="header">
+                                    <div>
+                                        <h1>تقرير المحاضر والمخالفات (النتائج المفلترة)</h1>
+                                        <div class="meta">إجمالي النتائج المطابقة: ${data.total || rows.length} | المعروض للطباعة: ${rows.length}</div>
+                                    </div>
+                                    <div class="meta">تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
                                 </div>
                                 <table>
                                     <thead>
@@ -3160,38 +3182,32 @@ def serve_dashboard():
                                             <th>كود المتغير</th>
                                             <th>رقم المحضر</th>
                                             <th>رقم القرار</th>
-                                            <th>اسم المخالف والرقم القومي</th>
-                                            <th>العنوان (مع الإحداثيات)</th>
+                                            <th>اسم المخالف</th>
+                                            <th>العنوان</th>
                                             <th>نوع المخالفة</th>
                                             <th>السنة</th>
                                             <th>حالة التنفيذ</th>
                                         </tr>
                                     </thead>
-                                    <tbody>${trHtml}</tbody>
+                                    <tbody>${rowsHtml || '<tr><td colspan="9">لا توجد بيانات مطابقة</td></tr>'}</tbody>
                                 </table>
+                                <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };<\/script>
                             </body>
                             </html>
                         `);
                         printWin.document.close();
-                        printWin.focus();
-                        setTimeout(() => { printWin.print(); }, 300);
                     } catch (e) {
                         alert("حدث خطأ أثناء تجهيز الطباعة");
                     } finally {
                         this.isExporting = false;
                     }
-                },
-                exportToKML() {
-                    let dStr = new Date().toISOString().slice(0, 10);
-                    this.downloadFileSecurely('/api/cases/export-kml', `Sovereign_Violations_${dStr}.kml`);
                 }
-            }
+            };
         }
     </script>
 </body>
 </html>
 """
-
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
