@@ -6,6 +6,7 @@ import glob
 import json
 import re
 import subprocess
+import urllib.request
 import pandas as pd
 from datetime import datetime, timedelta, date
 from typing import Optional
@@ -34,16 +35,34 @@ from reportlab.pdfbase.ttfonts import TTFont
 import arabic_reshaper
 from bidi.algorithm import get_display
 
+_BASE_DIR_INIT = os.path.dirname(os.path.abspath(__file__))
+_FONTS_DIR = os.path.join(_BASE_DIR_INIT, "static", "fonts")
+os.makedirs(_FONTS_DIR, exist_ok=True)
+
+_BUNDLED_ARABIC_FONT = os.path.join(_FONTS_DIR, "NotoSansArabic-Regular.ttf")
+if not os.path.exists(_BUNDLED_ARABIC_FONT):
+    _font_urls = [
+        "https://github.com/google/fonts/raw/main/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf",
+        "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf",
+    ]
+    for _u in _font_urls:
+        try:
+            urllib.request.urlretrieve(_u, _BUNDLED_ARABIC_FONT)
+            if os.path.exists(_BUNDLED_ARABIC_FONT) and os.path.getsize(_BUNDLED_ARABIC_FONT) > 10000:
+                break
+        except Exception:
+            pass
+
 # --- تسجيل خط عربي لمنع ظاهرة المربعات السوداء (متوافق مع Windows والسحابة والمشروع) ---
 ARABIC_FONT_NAME = 'Helvetica'
-_BASE_DIR_CHECK = os.path.dirname(os.path.abspath(__file__))
 candidate_fonts = [
-    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Amiri-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "Cairo-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "Amiri-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "Cairo-Regular.ttf"),
-    os.path.join(_BASE_DIR_CHECK, "NotoNaskhArabic-Regular.ttf"),
+    _BUNDLED_ARABIC_FONT,
+    os.path.join(_BASE_DIR_INIT, "static", "fonts", "Amiri-Regular.ttf"),
+    os.path.join(_BASE_DIR_INIT, "static", "fonts", "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_INIT, "static", "fonts", "NotoNaskhArabic-Regular.ttf"),
+    os.path.join(_BASE_DIR_INIT, "Amiri-Regular.ttf"),
+    os.path.join(_BASE_DIR_INIT, "Cairo-Regular.ttf"),
+    os.path.join(_BASE_DIR_INIT, "NotoNaskhArabic-Regular.ttf"),
     r"C:\Windows\Fonts\arial.ttf",
     r"C:\Windows\Fonts\tahoma.ttf",
     r"C:\Windows\Fonts\tradbdo.ttf",
@@ -1327,7 +1346,7 @@ def export_excel(
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(500).all()
+    results = query.yield_per(1000).all()
 
     headers = [
         "م", "معرف السجل", "مسلسل", "كود المتغير", "تاريخ المتغير",
@@ -1438,7 +1457,9 @@ def export_excel(
 
     filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     headers_res = {
-        "Content-Disposition": f'attachment; filename="{filename}"'
+        "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{filename}',
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store"
     }
     return StreamingResponse(output, headers=headers_res, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -1468,7 +1489,7 @@ def export_pdf(
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(500).all()
+    results = query.yield_per(1000).all()
 
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20)
@@ -1520,7 +1541,11 @@ def export_pdf(
     doc.build(story)
     buffer.seek(0)
     filename = f"Sovereign_Violations_Report_{datetime.now().strftime('%Y-%m-%d')}.pdf"
-    headers_res = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    headers_res = {
+        "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{filename}',
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store"
+    }
     return StreamingResponse(buffer, headers=headers_res, media_type="application/pdf")
 
 @app.get("/api/cases/export-kml")
@@ -1549,7 +1574,7 @@ def export_kml(
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(500).all()
+    results = query.yield_per(1000).all()
     kml_items = []
     for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
         if r_case and r_case.Latitude and r_case.Longitude:
@@ -1563,7 +1588,9 @@ def export_kml(
                 continue
     kml_content = f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>مخالفات المنظومة السيادية</name>{''.join(kml_items)}</Document></kml>"""
     response = Response(content=kml_content, media_type="application/vnd.google-earth.kml+xml")
-    response.headers["Content-Disposition"] = f'attachment; filename="Sovereign_Violations_{datetime.now().strftime("%Y-%m-%d")}.kml"'
+    kml_filename = f"Sovereign_Violations_{datetime.now().strftime('%Y-%m-%d')}.kml"
+    response.headers["Content-Disposition"] = f'attachment; filename="{kml_filename}"; filename*=UTF-8\'\'{kml_filename}'
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 # --- الواجهة الأمامية الشاملة (محلية عبر /static + جاهزة للشبكة المحلية والسحابة) ---
@@ -2390,6 +2417,199 @@ def serve_dashboard():
                     this.selectedCaseId = null;
                     this.loginForm = { username: '', password: '' };
                 },
+                async loadStats() {
+                    try {
+                        let res = await fetch('/api/stats', { headers: { 'Authorization': 'Bearer ' + this.authToken } });
+                        let data = await res.json();
+                        if (res.ok && data.status === 'success') {
+                            this.stats = data;
+                            if (Array.isArray(data.districts) && data.districts.length > 0) {
+                                this.defaultDistricts = Array.from(new Set([...this.defaultDistricts, ...data.districts]));
+                            }
+                            if (Array.isArray(data.violation_types) && data.violation_types.length > 0) {
+                                this.defaultViolationTypes = Array.from(new Set([...this.defaultViolationTypes, ...data.violation_types]));
+                            }
+                            this.updateChart(data.status_breakdown || {});
+                        }
+                    } catch(e) {}
+                },
+                updateChart(breakdown) {
+                    if (typeof Chart === 'undefined') return;
+                    const canvas = document.getElementById('statusChart');
+                    if (!canvas) return;
+                    const labels = Object.keys(breakdown);
+                    const values = Object.values(breakdown);
+                    if (this.chartInstance) {
+                        this.chartInstance.destroy();
+                    }
+                    this.chartInstance = new Chart(canvas, {
+                        type: 'doughnut',
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                data: values,
+                                backgroundColor: ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
+                                borderColor: '#1e293b',
+                                borderWidth: 2
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { family: 'Cairo', size: 11 } } } },
+                            onClick: (_, elements) => {
+                                if (elements && elements.length > 0) {
+                                    const clickedLabel = labels[elements[0].index];
+                                    this.statusFilter = (this.statusFilter === clickedLabel) ? '' : clickedLabel;
+                                    this.loadData(1);
+                                }
+                            }
+                        }
+                    });
+                },
+                async loadData(page = 1) {
+                    this.loading = true;
+                    this.currentPage = page;
+                    try {
+                        let qs = this.buildFilterQueryString();
+                        let joiner = qs ? '&' : '';
+                        let res = await fetch(`/api/cases/search?${qs}${joiner}page=${page}&limit=50`, {
+                            headers: { 'Authorization': 'Bearer ' + this.authToken }
+                        });
+                        let data = await res.json();
+                        if (res.ok && data.status === 'success') {
+                            this.tableData = data.data || [];
+                            this.totalRecords = data.total || 0;
+                            this.totalPages = data.total_pages || 1;
+                            this.updateMapPins(this.tableData);
+                        }
+                    } catch(e) {}
+                    finally { this.loading = false; }
+                },
+                updateMapPins(rows) {
+                    if (!this.map || !this.markersGroup || typeof L === 'undefined') return;
+                    this.markersGroup.clearLayers();
+                    this.markersByCaseId = {};
+                    let count = 0;
+                    const bounds = [];
+                    (rows || []).forEach(r => {
+                        const lat = parseFloat(r.Latitude);
+                        const lon = parseFloat(r.Longitude);
+                        if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+                            const pinIcon = L.divIcon({
+                                className: 'custom-svg-pin',
+                                html: `<div style="background:#10b981;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 8px rgba(0,0,0,0.6);"></div>`,
+                                iconSize: [14, 14],
+                                iconAnchor: [7, 7]
+                            });
+                            const marker = L.marker([lat, lon], { icon: pinIcon })
+                                .bindPopup(`<b>${r.OffenderName || 'غير مسجل'}</b><br>محضر: ${r.CaseNumber || '-'}<br>كود: ${r.VariableCode || '-'}<br>الحالة: ${r.ExecutionStatusName || '-'}`);
+                            marker.on('click', () => { this.selectedCaseId = r.CaseID; });
+                            this.markersGroup.addLayer(marker);
+                            this.markersByCaseId[r.CaseID] = marker;
+                            bounds.push([lat, lon]);
+                            count++;
+                        }
+                    });
+                    this.activeMapPinsCount = count;
+                    if (this.shouldAutoFitMap && bounds.length > 0 && this.map._loaded) {
+                        this.map.fitBounds(bounds, { padding: [25, 25], maxZoom: 15 });
+                        this.shouldAutoFitMap = false;
+                    }
+                },
+                focusOnMap(row) {
+                    this.selectedCaseId = row.CaseID;
+                    const lat = parseFloat(row.Latitude);
+                    const lon = parseFloat(row.Longitude);
+                    if (!this.map || Number.isNaN(lat) || Number.isNaN(lon)) {
+                        alert("لا توجد إحداثيات جغرافية صالحة لهذا السجل");
+                        return;
+                    }
+                    this.map.setView([lat, lon], 17);
+                    const marker = this.markersByCaseId[row.CaseID];
+                    if (marker) marker.openPopup();
+                },
+                fitAllVisiblePins() {
+                    if (!this.map || !this.markersGroup) return;
+                    const layers = this.markersGroup.getLayers();
+                    if (layers.length === 0) return;
+                    const group = L.featureGroup(layers);
+                    this.map.fitBounds(group.getBounds(), { padding: [25, 25], maxZoom: 15 });
+                },
+                switchMapLayer(layerName) {
+                    if (!this.map) return;
+                    this.currentLayer = layerName;
+                    if (layerName === 'satellite') {
+                        if (this.streetsLayer && this.map.hasLayer(this.streetsLayer)) this.map.removeLayer(this.streetsLayer);
+                        if (this.satelliteLayer && !this.map.hasLayer(this.satelliteLayer)) this.satelliteLayer.addTo(this.map);
+                    } else {
+                        if (this.satelliteLayer && this.map.hasLayer(this.satelliteLayer)) this.map.removeLayer(this.satelliteLayer);
+                        if (this.streetsLayer && !this.map.hasLayer(this.streetsLayer)) this.streetsLayer.addTo(this.map);
+                    }
+                },
+                captureCurrentLocation() {
+                    if (!navigator.geolocation) {
+                        alert("المتصفح لا يدعم تحديد الموقع الجغرافي GPS");
+                        return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            this.form.Latitude = pos.coords.latitude.toFixed(6);
+                            this.form.Longitude = pos.coords.longitude.toFixed(6);
+                        },
+                        () => { alert("تعذر الحصول على الموقع الحالي، تأكد من السماح بالوصول للموقع"); }
+                    );
+                },
+                async loadCaseArchive(caseId) {
+                    this.archiveIndex = 0;
+                    try {
+                        let res = await fetch(`/api/cases/${caseId}/archive-files`, {
+                            headers: { 'Authorization': 'Bearer ' + this.authToken }
+                        });
+                        let data = await res.json();
+                        if (res.ok && data.status === 'success' && Array.isArray(data.files) && data.files.length > 0) {
+                            this.archiveList = data.files;
+                        } else {
+                            this.archiveList = ['لا توجد مستندات مطابقة لهذا السجل'];
+                        }
+                    } catch(e) {
+                        this.archiveList = ['لا توجد مستندات مطابقة لهذا السجل'];
+                    }
+                },
+                async uploadArchiveFile(event) {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    if (!this.currentCaseId) { alert("يجب حفظ السجل أو فتحه أولاً قبل رفع المستند"); return; }
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    try {
+                        let res = await fetch(`/api/cases/${this.currentCaseId}/archive/upload`, {
+                            method: 'POST',
+                            headers: { 'Authorization': 'Bearer ' + this.authToken },
+                            body: formData
+                        });
+                        let data = await res.json();
+                        if (res.ok && data.status === 'success') {
+                            alert("✔ تم رفع الملف بنجاح");
+                            this.loadCaseArchive(this.currentCaseId);
+                        } else { alert(data.detail || data.message || "فشل رفع الملف"); }
+                    } catch(e) { alert("خطأ أثناء رفع الملف"); }
+                    event.target.value = '';
+                },
+                async deleteArchiveFile(relPath) {
+                    if (!confirm("هل أنت متأكد من حذف هذا الملف من الأرشيف؟")) return;
+                    try {
+                        let res = await fetch(`/api/archive/file/${relPath}`, {
+                            method: 'DELETE',
+                            headers: { 'Authorization': 'Bearer ' + this.authToken }
+                        });
+                        let data = await res.json();
+                        if (res.ok && data.status === 'success') {
+                            alert("✔ " + data.message);
+                            this.loadCaseArchive(this.currentCaseId);
+                        } else { alert(data.detail || data.message || "تعذر حذف الملف"); }
+                    } catch(e) { alert("خطأ أثناء حذف الملف"); }
+                },
                 async openOffenderFolder() {
                     if (!this.currentCaseId) { alert("يرجى فتح السجل أولاً"); return; }
                     try {
@@ -2526,276 +2746,18 @@ def serve_dashboard():
                         this.mapOfflineNotice = true;
                     }
                 },
-                switchMapLayer(layerType) {
-                    if (!this.map) return;
-                    this.currentLayer = layerType;
-                    if (layerType === 'satellite') {
-                        if (this.streetsLayer && this.map.hasLayer(this.streetsLayer)) this.map.removeLayer(this.streetsLayer);
-                        if (this.satelliteLayer && !this.map.hasLayer(this.satelliteLayer)) this.satelliteLayer.addTo(this.map);
-                    } else {
-                        if (this.satelliteLayer && this.map.hasLayer(this.satelliteLayer)) this.map.removeLayer(this.satelliteLayer);
-                        if (this.streetsLayer && !this.map.hasLayer(this.streetsLayer)) this.streetsLayer.addTo(this.map);
-                    }
-                    setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 120);
-                },
-                captureCurrentLocation() {
-                    if (navigator.geolocation) {
-                        navigator.geolocation.getCurrentPosition(
-                            (pos) => {
-                                this.form.Latitude = pos.coords.latitude.toFixed(6);
-                                this.form.Longitude = pos.coords.longitude.toFixed(6);
-                                alert("✔ تم جلب الإحداثيات بنجاح!");
-                            },
-                            (err) => { alert("تعذر التقاط الموقع."); },
-                            { enableHighAccuracy: true }
-                        );
-                    } else { alert("GPS غير مدعوم"); }
-                },
-                getStatusPinColor(statusName) {
-                    const palette = {
-                        'تم التنفيذ': '#10b981',
-                        'تنفيذ كلي': '#059669',
-                        'تنفيذ جزئي': '#3b82f6',
-                        'موقوف': '#f59e0b',
-                        'قيد المراجعة': '#8b5cf6',
-                        'لم يتم التنفيذ': '#f43f5e',
-                        'مأهول': '#06b6d4',
-                        'دراسة امنية': '#ec4899',
-                        'طلب تصالح': '#eab308'
-                    };
-                    return palette[statusName] || '#10b981';
-                },
-                buildPinIcon(statusName, isSelected = false) {
-                    const fill = this.getStatusPinColor(statusName);
-                    const w = isSelected ? 34 : 28;
-                    const h = isSelected ? 44 : 36;
-                    const strokeWidth = isSelected ? 2.6 : 2;
-                    return L.divIcon({
-                        className: 'custom-svg-pin',
-                        html: `
-                            <svg width="${w}" height="${h}" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55));">
-                                <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.75 14 34.5 14 34.5C14 34.5 26 21.75 26 13C26 6.37258 20.6274 1 14 1Z" fill="${fill}" stroke="#ffffff" stroke-width="${strokeWidth}"/>
-                                <circle cx="14" cy="13" r="4.5" fill="#ffffff"/>
-                            </svg>
-                        `,
-                        iconSize: [w, h],
-                        iconAnchor: [Math.round(w / 2), h - 1],
-                        popupAnchor: [0, -Math.round(h * 0.88)]
-                    });
-                },
-                updateMapMarkers() {
-                    if (!this.map) this.initMap();
-                    if (!this.markersGroup || !this.map || !this.map._loaded) return;
-                    this.markersGroup.clearLayers();
-                    this.markersByCaseId = {};
-                    let validPoints = [];
-                    let self = this;
-
-                    this.tableData.forEach(row => {
-                        if (row.Latitude && row.Longitude) {
-                            let lat = parseFloat(row.Latitude);
-                            let lon = parseFloat(row.Longitude);
-                            if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-                                let isSelected = self.selectedCaseId === row.CaseID;
-                                let marker = L.marker([lat, lon], { icon: self.buildPinIcon(row.ExecutionStatusName, isSelected) }).bindPopup(`
-                                    <div style="direction: rtl; text-align: right; font-family: 'Cairo', sans-serif; font-size: 12px; min-width: 195px; line-height: 1.65;">
-                                        <div style="font-weight: 800; color: #0f172a; margin-bottom: 4px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px;">${row.OffenderName || 'غير مسجل'}</div>
-                                        <b>المنطقة:</b> ${row.DistrictName || '-'}<br>
-                                        <b>نوع المخالفة:</b> ${row.ViolationTypeName || '-'}<br>
-                                        <b>الرقم القومي:</b> ${row.OffenderNationalID || '-'}<br>
-                                        <b>محضر:</b> ${row.CaseNumber || '-'} | <b>سنة:</b> ${row.year || '-'}<br>
-                                        <b>كود المتغير:</b> ${row.VariableCode}<br>
-                                        <b>الحالة:</b> <span style="font-weight:700;">${row.ExecutionStatusName}</span><br>
-                                        <span style="color: #059669; font-family: monospace; font-size: 11px;">📌 ${lat.toFixed(6)}, ${lon.toFixed(6)}</span>
-                                    </div>
-                                `);
-                                marker.on('click', () => {
-                                    self.selectedCaseId = row.CaseID;
-                                });
-                                this.markersGroup.addLayer(marker);
-                                this.markersByCaseId[row.CaseID] = marker;
-                                validPoints.push([lat, lon]);
-                            }
-                        }
-                    });
-                    this.activeMapPinsCount = validPoints.length;
-                    if (validPoints.length > 0 && this.shouldAutoFitMap && !this.selectedCaseId) {
-                        let bounds = L.latLngBounds(validPoints);
-                        this.map.fitBounds(bounds, { padding: [45, 45], maxZoom: 17 });
-                        this.shouldAutoFitMap = false;
-                    }
-                },
-                fitAllVisiblePins() {
-                    if (!this.map || !this.markersGroup || !this.map._loaded) return;
-                    let pts = [];
-                    this.markersGroup.eachLayer(layer => {
-                        if (layer && typeof layer.getLatLng === 'function') {
-                            pts.push(layer.getLatLng());
-                        }
-                    });
-                    if (pts.length > 0) {
-                        this.selectedCaseId = null;
-                        this.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 17 });
-                    } else {
-                        alert("لا توجد إحداثيات ظاهرة على الخريطة حالياً");
-                    }
-                },
-                focusOnMap(row) {
-                    if (!this.map) this.initMap();
-                    if (!this.map || !this.markersGroup || !this.map._loaded) { alert("الخريطة غير متاحة حالياً"); return; }
-                    if (row.Latitude && row.Longitude) {
-                        let lat = parseFloat(row.Latitude);
-                        let lon = parseFloat(row.Longitude);
-                        if (!isNaN(lat) && !isNaN(lon) && isFinite(lat) && isFinite(lon)) {
-                            this.selectedCaseId = row.CaseID;
-                            this.map.setView([lat, lon], 18);
-                            let targetMarker = this.markersByCaseId[row.CaseID];
-                            if (targetMarker) {
-                                targetMarker.setIcon(this.buildPinIcon(row.ExecutionStatusName, true));
-                                targetMarker.openPopup();
-                            }
-                        }
-                    } else { alert("لا توجد إحداثيات مسجلة"); }
-                },
-                updateChart(breakdown) {
-                    if (typeof Chart === 'undefined') return;
-                    const ctx = document.getElementById('statusChart');
-                    if (!ctx) return;
-                    let labels = Object.keys(breakdown || {});
-                    let values = Object.values(breakdown || {});
-                    const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#f43f5e', '#06b6d4', '#eab308', '#ec4899', '#64748b'];
-                    if (this.chartInstance) this.chartInstance.destroy();
-                    let self = this;
-                    this.chartInstance = new Chart(ctx, {
-                        type: 'doughnut',
-                        data: {
-                            labels: labels,
-                            datasets: [{
-                                data: values,
-                                backgroundColor: labels.map((_, i) => chartColors[i % chartColors.length]),
-                                borderColor: '#1e293b',
-                                borderWidth: 2,
-                                hoverOffset: 8
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            cutout: '58%',
-                            onClick: (event, elements) => {
-                                if (elements.length > 0) {
-                                    const clickedStatus = labels[elements[0].index];
-                                    self.statusFilter = (self.statusFilter === clickedStatus) ? '' : clickedStatus;
-                                    self.selectedCaseId = null;
-                                    self.shouldAutoFitMap = true;
-                                    self.loadData(1);
-                                }
-                            },
-                            plugins: {
-                                legend: {
-                                    position: 'bottom',
-                                    labels: {
-                                        color: '#e2e8f0',
-                                        boxWidth: 12,
-                                        padding: 12,
-                                        font: { family: 'Cairo', size: 11, weight: '600' }
-                                    }
-                                },
-                                tooltip: {
-                                    backgroundColor: '#0f172a',
-                                    titleColor: '#f8fafc',
-                                    bodyColor: '#cbd5e1',
-                                    borderColor: '#334155',
-                                    borderWidth: 1,
-                                    padding: 10,
-                                    titleFont: { family: 'Cairo', size: 12, weight: 'bold' },
-                                    bodyFont: { family: 'Cairo', size: 11 }
-                                }
-                            }
-                        }
-                    });
-                },
-                async loadStats() {
-                    try {
-                        let res = await fetch('/api/stats', { headers: { 'Authorization': 'Bearer ' + this.authToken } });
-                        let data = await res.json();
-                        if (res.ok && data.status === 'success') { this.stats = data; this.updateChart(data.status_breakdown); }
-                    } catch (e) { console.error(e); }
-                },
-                async loadData(page = 1) {
-                    if (this.loading) return;
-                    this.loading = true;
-                    this.currentPage = page;
-                    try {
-                        let qs = this.buildFilterQueryString();
-                        let joiner = qs ? '&' : '';
-                        let url = `/api/cases/search?${qs}${joiner}page=${this.currentPage}&limit=50`;
-                        let res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + this.authToken } });
-                        let data = await res.json();
-                        if (res.ok && data.status === 'success') {
-                            this.tableData = data.data;
-                            this.totalRecords = data.total;
-                            this.totalPages = data.total_pages;
-                            this.$nextTick(() => { this.updateMapMarkers(); });
-                        }
-                    } catch (e) { console.error(e); }
-                    finally { this.loading = false; }
-                },
-                async loadCaseArchive(caseId) {
-                    try {
-                        let res = await fetch(`/api/cases/${caseId}/archive-files`, {
-                            headers: { 'Authorization': 'Bearer ' + this.authToken }
-                        });
-                        let data = await res.json();
-                        if(res.ok && data.status === 'success') {
-                            this.archiveList = data.files.length > 0 ? data.files : ['لا توجد مستندات مطابقة لهذا السجل'];
-                            this.archiveIndex = 0;
-                        }
-                    } catch(e) {
-                        this.archiveList = ['خطأ في جلب الأرشيف'];
-                    }
-                },
-                async uploadArchiveFile(event) {
-                    let file = event.target.files[0];
-                    if (!file || !this.currentCaseId) { alert("يجب حفظ السجل أو فتحه أولاً قبل رفع المستندات"); return; }
-                    let formData = new FormData();
-                    formData.append("file", file);
-                    try {
-                        let res = await fetch(`/api/cases/${this.currentCaseId}/archive/upload`, {
-                            method: 'POST',
-                            headers: { 'Authorization': 'Bearer ' + this.authToken },
-                            body: formData
-                        });
-                        let data = await res.json();
-                        if(res.ok && data.status === 'success') {
-                            alert("✔ تم رفع وتخزين المستند بنجاح داخل مجلد المخالف!");
-                            this.loadCaseArchive(this.currentCaseId);
-                        } else { alert(data.detail || "فشل رفع الملف"); }
-                    } catch(e) { alert("خطأ في الاتصال"); }
-                },
-                async deleteArchiveFile(filename) {
-                    if(confirm(`هل أنت متأكد من حذف المستند (${filename}) نهائياً من القرص؟`)) {
-                        try {
-                            let res = await fetch(`/api/archive/file/${filename}`, {
-                                method: 'DELETE',
-                                headers: { 'Authorization': 'Bearer ' + this.authToken }
-                            });
-                            let data = await res.json();
-                            if(res.ok && data.status === 'success') {
-                                alert("✔ " + data.message);
-                                if(this.currentCaseId) this.loadCaseArchive(this.currentCaseId);
-                            } else { alert(data.detail || "تعذر الحذف"); }
-                        } catch(e) { alert("خطأ في الاتصال"); }
-                    }
-                },
                 async openModal() {
-                    this.isEditMode = false; this.currentCaseId = null; this.activeTab = 'cases'; this.isSaving = false;
+                    this.isEditMode = false;
+                    this.currentCaseId = null;
+                    this.activeTab = 'cases';
+                    this.isSaving = false;
+                    let nextSerial = 1;
                     try {
                         let res = await fetch('/api/next-serial', { headers: { 'Authorization': 'Bearer ' + this.authToken } });
-                        let data = await res.json();
-                        this.form.SerialNo = data.next_serial;
-                    } catch(e) { this.form.SerialNo = 1; }
-
+                        let d = await res.json();
+                        if (res.ok && d.next_serial) nextSerial = d.next_serial;
+                    } catch(_) {}
+                    this.form.SerialNo = nextSerial;
                     this.form.VariableCode = ''; this.form.VariableDate = ''; this.form.CaseNumber = ''; this.form.CaseDate = ''; this.form.year = new Date().getFullYear(); this.form.StopNumber = ''; this.form.AdminNumber = ''; this.form.DecisionNumber = ''; this.form.DecisionDate = ''; this.form.AreaSize = null; this.form.Notes = ''; this.form.Latitude = ''; this.form.Longitude = '';
                     this.form.OffenderName = ''; this.form.OffenderNationalID = null; this.form.OffenderAddress = ''; this.form.Phone = null; this.form.OffenderNotes = '';
                     this.form.StreetName = ''; this.form.DistrictName = ''; this.form.FullAddress = ''; this.form.Landmark = '';
