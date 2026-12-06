@@ -224,7 +224,7 @@ def decode_access_token(token: str):
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="رمز المصادقة غير صالح")
 
-# --- اتصال قاعدة البيانات PostgreSQL (محلي / شبكة محلية / سحابي عبر متغيرات البيئة) ---
+# --- اتصال قاعدة البيانات PostgreSQL ---
 POSTGRES_USER = os.getenv("DB_USER", "postgres")
 POSTGRES_PASSWORD = os.getenv("DB_PASSWORD", "roo71900")
 POSTGRES_HOST = os.getenv("DB_HOST", "localhost")
@@ -363,7 +363,7 @@ class Archive(Base):
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.8.11")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.9.0")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -955,7 +955,7 @@ def search_cases(
         "data": data,
     }
 
-# --- مسارات الإضافة والتعديل والأرشيف والتصدير المحسّنة ---
+# --- مسارات الإضافة والتعديل والأرشيف والتصدير ---
 @app.post("/api/cases")
 def create_case(payload: CaseFullPayload, user_data: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
     if user_data.get("role") == "Viewer": raise HTTPException(status_code=403, detail="غير مسموح")
@@ -1319,7 +1319,7 @@ def delete_archive_file(path: str, user_data: dict = Depends(get_current_user_pa
             raise HTTPException(status_code=500, detail=str(e))
     raise HTTPException(status_code=404, detail="الملف غير موجود")
 
-# --- التصدير المحسّن (Excel & PDF & KML) مع تطبيق كافة فلاتر البحث بدقة ---
+# --- التصدير (Excel & PDF & KML) ---
 @app.get("/api/cases/export-excel")
 def export_excel(
     q: Optional[str] = "",
@@ -1593,7 +1593,7 @@ def export_kml(
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
-# --- الواجهة الأمامية الشاملة (محلية عبر /static + جاهزة للشبكة المحلية والسحابة) ---
+# --- الواجهة الأمامية الشاملة مع خريطة احترافية متكاملة (دبابيس حقيقية + تجميع + طبقات + Fallback) ---
 @app.get("/", response_class=HTMLResponse)
 def serve_dashboard():
     return """
@@ -1608,12 +1608,47 @@ def serve_dashboard():
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script defer src="/static/alpine.min.js"></script>
     <script src="/static/chart.umd.min.js"></script>
-    <link rel="stylesheet" href="/static/leaflet.css" />
-    <script src="/static/leaflet.js"></script>
+
+    <!-- تحميل مكتبة Leaflet محلياً أولاً مع احتياطي تلقائي من CDN -->
+    <link rel="stylesheet" href="/static/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';" />
+    <script src="/static/leaflet.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';document.head.appendChild(s);"></script>
+
+    <!-- مكتبة MarkerCluster لتجميع الدبابيس بكفاءة عالية -->
+    <link rel="stylesheet" href="/static/MarkerCluster.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css';" />
+    <link rel="stylesheet" href="/static/MarkerCluster.Default.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css';" />
+    <script src="/static/leaflet.markercluster.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';document.head.appendChild(s);"></script>
+
     <style>
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
-        #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
-        .custom-svg-pin { background: transparent !important; border: none !important; }
+        #map { height: 370px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+        .custom-map-pin { background: transparent !important; border: none !important; }
+        .pin-wrapper {
+            position: relative;
+            width: 30px;
+            height: 40px;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            transition: transform 0.18s ease, filter 0.18s ease;
+            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+        }
+        .pin-wrapper.pin-selected {
+            transform: scale(1.24) translateY(-3px);
+            filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.85)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.7));
+            z-index: 999 !important;
+        }
+        .leaflet-popup-content-wrapper {
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            font-family: 'Cairo', sans-serif;
+            direction: rtl;
+            text-align: right;
+        }
+        .leaflet-popup-tip { background: #0f172a; border: 1px solid #334155; }
+        .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }
+        .leaflet-container a.leaflet-popup-close-button:hover { color: #ffffff; }
         [x-cloak] { display: none !important; }
     </style>
 </head>
@@ -1704,7 +1739,7 @@ def serve_dashboard():
             </div>
         </div>
 
-        <!-- الخريطة والرسوم البيانية -->
+        <!-- الخريطة الاحترافية والرسوم البيانية -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-1 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-2">
@@ -1714,31 +1749,46 @@ def serve_dashboard():
                     </div>
                     <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; loadData(1);" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
-                <div class="relative w-full h-[250px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
+                <div class="relative w-full h-[265px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
+
             <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-xl lg:col-span-2 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
-                    <div class="flex items-center gap-2.5">
-                        <h3 class="text-sm font-bold text-slate-200"><i class="fa-solid fa-satellite text-emerald-400"></i> الخريطة الفضائية الحية</h3>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> منظومة الخرائط الجغرافية المتقدمة</h3>
                         <span class="bg-slate-900/90 border border-slate-700 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
+                        <span class="bg-slate-900/90 border border-slate-700 text-sky-300 px-2.5 py-0.5 rounded-full text-[10px]" x-text="clusterEnabled ? 'تجميع نشط' : 'دبابيس منفردة'"></span>
                     </div>
-                    <div class="flex gap-2 items-center flex-wrap">
-                        <button @click="fitAllVisiblePins()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="توسيط جميع الدبابيس الظاهرة">توسيط الدبابيس 🎯</button>
-                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-700 text-slate-300': currentLayer!=='satellite'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
-                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-700 text-slate-300': currentLayer!=='streets'}" class="px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
+                    <div class="flex gap-1.5 items-center flex-wrap">
+                        <button @click="toggleClustering()" :class="clusterEnabled ? 'bg-indigo-600 text-white' : 'bg-slate-700 text-slate-300'" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="تفعيل أو إيقاف تجميع الدبابيس">تجميع النقاط</button>
+                        <button @click="fitAllVisiblePins()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="توسيط جميع الدبابيس الظاهرة">توسيط 🎯</button>
+                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-700 text-slate-300': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
+                        <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-700 text-slate-300': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
+                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-700 text-slate-300': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
                     </div>
                 </div>
+
                 <div id="map" class="relative bg-slate-950 border border-slate-700/80 flex items-center justify-center">
-                    <div x-show="mapOfflineNotice" class="absolute bottom-2 right-2 z-[500] bg-slate-900/90 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-lg text-[11px] pointer-events-none">
-                        وضع بدون إنترنت: بلاطات الخريطة تتطلب اتصالاً بالإنترنت، بينما الإحداثيات والبحث والتصدير تعمل محلياً.
+                    <div x-show="mapOfflineNotice" class="absolute bottom-2 right-2 z-[500] bg-slate-900/95 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-lg text-[11px] pointer-events-none">
+                        وضع بدون إنترنت: بلاطات الخريطة تتطلب اتصالاً بالإنترنت، بينما الدبابيس والإحداثيات والبحث والتصدير تعمل محلياً.
                     </div>
+                </div>
+
+                <!-- مفتاح ألوان الدبابيس -->
+                <div class="flex items-center justify-between flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-700/60 text-[11px] text-slate-300">
+                    <div class="flex items-center gap-4 flex-wrap">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> تنفيذ كلي / تم التنفيذ</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span> تنفيذ جزئي</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> موقوف / قيد المراجعة / تصالح</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> لم يتم التنفيذ / مغلق / متعذر</span>
+                    </div>
+                    <span class="text-slate-400 font-mono" x-text="mapCursorCoords"></span>
                 </div>
             </div>
         </div>
 
-        <!-- أدوات البحث المتقدم الشاملة (مع Debounce لضمان السرعة ومنع التهنيج) -->
+        <!-- أدوات البحث المتقدم الشاملة -->
         <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 space-y-3.5 shadow-md">
-            <!-- الصف الأول: البحث الدقيق -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
@@ -1758,7 +1808,6 @@ def serve_dashboard():
                 </div>
             </div>
 
-            <!-- الصف الثاني: القوائم الرئيسية وحالات المتغير والتنفيذ -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-emerald-400 mb-1 font-bold">حالة المتغير</label>
@@ -1804,7 +1853,6 @@ def serve_dashboard():
                 </div>
             </div>
 
-            <!-- الصف الثالث: البحث عن المخالف والعنوان والإحداثيات -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <input type="text" x-model="searchOffender" @input.debounce.350ms="loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
                 <input type="text" x-model="searchAddress" @input.debounce.350ms="loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
@@ -1812,7 +1860,6 @@ def serve_dashboard():
                 <input type="text" x-model="searchLon" @input.debounce.350ms="loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
             </div>
 
-            <!-- الصف الرابع: البحث العام السريع والسنة ومسح الفلاتر -->
             <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-700/60">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
@@ -1820,7 +1867,7 @@ def serve_dashboard():
                 </div>
                 <div class="flex items-center gap-2">
                     <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="loadData(1)" placeholder="السنة" class="w-24 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
-                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
+                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-600 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
         </div>
@@ -1856,7 +1903,7 @@ def serve_dashboard():
                                 </td>
                                 <td class="p-4 text-slate-300 select-all">
                                     <div x-text="row.FullAddress || row.OffenderAddress || '-'"></div>
-                                    <div class="text-xs font-mono text-emerald-400 mt-1" x-show="row.Latitude && row.Longitude" x-text="'📌 ' + row.Latitude + ', ' + row.Longitude"></div>
+                                    <div class="text-xs font-mono text-emerald-400 mt-1" x-show="row.Latitude && row.Longitude" x-text="'📍 ' + row.Latitude + ', ' + row.Longitude"></div>
                                 </td>
                                 <td class="p-4 font-semibold text-purple-300 select-all" x-text="row.ViolationTypeName || '-'"></td>
                                 <td class="p-4 text-cyan-400" x-text="row.year"></td>
@@ -1866,7 +1913,7 @@ def serve_dashboard():
                                 </td>
                                 <td class="p-4 text-center">
                                     <div class="flex justify-center gap-1.5">
-                                        <button @click="focusOnMap(row)" class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white px-2.5 py-1 rounded text-xs font-semibold transition border border-emerald-500/30 cursor-pointer" title="عرض بالخريطة"><i class="fa-solid fa-map-pin"></i></button>
+                                        <button @click="focusOnMap(row)" class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white px-2.5 py-1 rounded text-xs font-semibold transition border border-emerald-500/30 cursor-pointer" title="عرض بالخريطة"><i class="fa-solid fa-location-dot"></i></button>
                                         <button @click="editCase(row)" class="bg-amber-600/20 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-amber-500/30 cursor-pointer" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
                                         <button @click="deleteCase(row.CaseID)" class="bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white px-2 py-1 rounded text-xs font-semibold transition border border-rose-500/30 cursor-pointer" title="حذف"><i class="fa-solid fa-trash"></i></button>
                                     </div>
@@ -1985,7 +2032,6 @@ def serve_dashboard():
                     <div><label class="block text-xs text-slate-400 mb-1">المعلم المميز (Landmark)</label><input type="text" x-model="form.Landmark" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm"></div>
                 </div>
 
-                <!-- تبويب التنفيذ: جميع حقول جدول tbl_executionstatus -->
                 <div x-show="activeTab === 'execution'" class="space-y-4">
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         <div>
@@ -2334,7 +2380,6 @@ def serve_dashboard():
         </div>
     </div>
 
-    <!-- Frontend AlpineJS Script (مع التصدير الذكي الآمن عبر Fetch ودعم العمل المحلي بدون نت والسحابة) -->
     <script>
         function appData() {
             return {
@@ -2344,8 +2389,9 @@ def serve_dashboard():
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
-                isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true,
-                map: null, markersGroup: null, markersByCaseId: {}, chartInstance: null, currentLayer: 'satellite', satelliteLayer: null, streetsLayer: null, mapOfflineNotice: false,
+                isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true, clusterEnabled: true, mapCursorCoords: 'Lat: -- | Lon: --',
+                map: null, markersGroup: null, markersByCaseId: {}, chartInstance: null,
+                currentLayer: 'satellite', satelliteLayer: null, labelsLayer: null, streetsLayer: null, mapOfflineNotice: false,
                 archiveList: [], archiveIndex: 0,
                 auditSummary: {}, auditLogs: [],
                 usersList: [], userEditMode: false, currentUserId: null,
@@ -2402,12 +2448,26 @@ def serve_dashboard():
                             this.currentRole = data.role;
                             this.shouldAutoFitMap = true;
                             this.$nextTick(() => {
-                                this.initMap();
-                                this.loadStats();
-                                this.loadData(1);
+                                this.waitForLeafletAndInit(() => {
+                                    this.loadStats();
+                                    this.loadData(1);
+                                });
                             });
                         } else { alert(data.detail || "فشل المصادقة الأمنية"); }
                     } catch(e) { alert("خطأ في الاتصال بالخادم"); }
+                },
+                waitForLeafletAndInit(cb, attempts = 0) {
+                    if (typeof L !== 'undefined') {
+                        this.initMap();
+                        if (cb) cb();
+                        return;
+                    }
+                    if (attempts < 25) {
+                        setTimeout(() => this.waitForLeafletAndInit(cb, attempts + 1), 120);
+                    } else {
+                        this.mapOfflineNotice = true;
+                        if (cb) cb();
+                    }
                 },
                 logout() {
                     this.isLoggedIn = false;
@@ -2424,10 +2484,12 @@ def serve_dashboard():
                         if (res.ok && data.status === 'success') {
                             this.stats = data;
                             if (Array.isArray(data.districts) && data.districts.length > 0) {
-                                this.defaultDistricts = Array.from(new Set([...this.defaultDistricts, ...data.districts]));
+                                const mergedD = Array.from(new Set([...this.defaultDistricts, ...data.districts]));
+                                if (mergedD.length !== this.defaultDistricts.length) this.defaultDistricts = mergedD;
                             }
                             if (Array.isArray(data.violation_types) && data.violation_types.length > 0) {
-                                this.defaultViolationTypes = Array.from(new Set([...this.defaultViolationTypes, ...data.violation_types]));
+                                const mergedV = Array.from(new Set([...this.defaultViolationTypes, ...data.violation_types]));
+                                if (mergedV.length !== this.defaultViolationTypes.length) this.defaultViolationTypes = mergedV;
                             }
                             this.updateChart(data.status_breakdown || {});
                         }
@@ -2448,7 +2510,7 @@ def serve_dashboard():
                             labels: labels,
                             datasets: [{
                                 data: values,
-                                backgroundColor: ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
+                                backgroundColor: ['#10b981', '#0ea5e9', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
                                 borderColor: '#1e293b',
                                 borderWidth: 2
                             }]
@@ -2461,6 +2523,7 @@ def serve_dashboard():
                                 if (elements && elements.length > 0) {
                                     const clickedLabel = labels[elements[0].index];
                                     this.statusFilter = (this.statusFilter === clickedLabel) ? '' : clickedLabel;
+                                    this.shouldAutoFitMap = true;
                                     this.loadData(1);
                                 }
                             }
@@ -2486,65 +2549,140 @@ def serve_dashboard():
                     } catch(e) {}
                     finally { this.loading = false; }
                 },
+                getPinColorByStatus(statusName, isClosed, verifiable) {
+                    const st = String(statusName || '').trim();
+                    const vr = String(verifiable || '').trim();
+                    if (st.includes('تنفيذ كلي') || st.includes('تم التنفيذ')) return '#10b981'; // أخضر
+                    if (st.includes('تنفيذ جزئي')) return '#0ea5e9'; // أزرق سماوي
+                    if (st.includes('موقوف') || st.includes('مراجعة') || st.includes('تصالح') || st.includes('أمنية')) return '#f59e0b'; // كهرماني
+                    if (st.includes('لم يتم') || vr.includes('تعذر') || isClosed) return '#f43f5e'; // أحمر قرمزي
+                    return '#6366f1'; // نيلي افتراضي
+                },
+                createPinIcon(color, isSelected = false) {
+                    const selClass = isSelected ? 'pin-selected' : '';
+                    return L.divIcon({
+                        className: 'custom-map-pin',
+                        html: `
+                            <div class="pin-wrapper ${selClass}">
+                                <svg viewBox="0 0 32 42" width="30" height="40" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M16 1C8.268 1 2 7.268 2 15c0 10.25 14 26 14 26s14-15.75 14-26C30 7.268 23.732 1 16 1z"
+                                          fill="${color}" stroke="#ffffff" stroke-width="2.2"/>
+                                    <circle cx="16" cy="15" r="5.5" fill="#ffffff"/>
+                                    <circle cx="16" cy="15" r="2.5" fill="${color}"/>
+                                </svg>
+                            </div>
+                        `,
+                        iconSize: [30, 40],
+                        iconAnchor: [15, 40],
+                        popupAnchor: [0, -36]
+                    });
+                },
+                rebuildMarkersLayer() {
+                    if (!this.map) return;
+                    if (this.markersGroup && this.map.hasLayer(this.markersGroup)) {
+                        this.map.removeLayer(this.markersGroup);
+                    }
+                    if (this.clusterEnabled && typeof L.markerClusterGroup === 'function') {
+                        this.markersGroup = L.markerClusterGroup({
+                            showCoverageOnHover: false,
+                            maxClusterRadius: 48,
+                            spiderfyOnMaxZoom: true
+                        });
+                    } else {
+                        this.markersGroup = L.layerGroup();
+                    }
+                    this.map.addLayer(this.markersGroup);
+                },
+                toggleClustering() {
+                    this.clusterEnabled = !this.clusterEnabled;
+                    this.updateMapPins(this.tableData);
+                },
                 updateMapPins(rows) {
-                    if (!this.map || !this.markersGroup || typeof L === 'undefined') return;
-                    this.markersGroup.clearLayers();
+                    if (!this.map || typeof L === 'undefined') return;
+                    this.rebuildMarkersLayer();
                     this.markersByCaseId = {};
                     let count = 0;
                     const bounds = [];
+
                     (rows || []).forEach(r => {
                         const lat = parseFloat(r.Latitude);
                         const lon = parseFloat(r.Longitude);
-                        if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
-                            const pinIcon = L.divIcon({
-                                className: 'custom-svg-pin',
-                                html: `<div style="background:#10b981;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 8px rgba(0,0,0,0.6);"></div>`,
-                                iconSize: [14, 14],
-                                iconAnchor: [7, 7]
+                        if (!Number.isNaN(lat) && !Number.isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+                            const isSel = (this.selectedCaseId === r.CaseID);
+                            const color = this.getPinColorByStatus(r.ExecutionStatusName, r.IsClosed, r.VerifiableState);
+                            const pinIcon = this.createPinIcon(color, isSel);
+
+                            const popupHtml = `
+                                <div class="text-xs leading-6 min-w-[210px]">
+                                    <div class="font-black text-amber-400 border-b border-slate-700 pb-1 mb-1.5">${r.OffenderName || 'غير مسجل'}</div>
+                                    <div><span class="text-slate-400">رقم المحضر:</span> <strong class="text-sky-300 font-mono">${r.CaseNumber || '-'}</strong></div>
+                                    <div><span class="text-slate-400">كود المتغير:</span> <strong class="text-emerald-300 font-mono">${r.VariableCode || '-'}</strong></div>
+                                    <div><span class="text-slate-400">حالة التنفيذ:</span> <strong class="text-white">${r.ExecutionStatusName || '-'}</strong></div>
+                                    <div class="text-slate-300 mt-1">${r.FullAddress || r.OffenderAddress || ''}</div>
+                                    <div class="text-[10px] text-slate-400 font-mono mt-1">${lat.toFixed(6)}, ${lon.toFixed(6)}</div>
+                                </div>
+                            `;
+
+                            const marker = L.marker([lat, lon], { icon: pinIcon, zIndexOffset: isSel ? 500 : 0 })
+                                .bindPopup(popupHtml);
+
+                            marker.on('click', () => {
+                                this.selectedCaseId = r.CaseID;
                             });
-                            const marker = L.marker([lat, lon], { icon: pinIcon })
-                                .bindPopup(`<b>${r.OffenderName || 'غير مسجل'}</b><br>محضر: ${r.CaseNumber || '-'}<br>كود: ${r.VariableCode || '-'}<br>الحالة: ${r.ExecutionStatusName || '-'}`);
-                            marker.on('click', () => { this.selectedCaseId = r.CaseID; });
+
                             this.markersGroup.addLayer(marker);
                             this.markersByCaseId[r.CaseID] = marker;
                             bounds.push([lat, lon]);
                             count++;
                         }
                     });
+
                     this.activeMapPinsCount = count;
                     if (this.shouldAutoFitMap && bounds.length > 0 && this.map._loaded) {
-                        this.map.fitBounds(bounds, { padding: [25, 25], maxZoom: 15 });
+                        this.map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
                         this.shouldAutoFitMap = false;
                     }
                 },
                 focusOnMap(row) {
                     this.selectedCaseId = row.CaseID;
+                    this.updateMapPins(this.tableData);
                     const lat = parseFloat(row.Latitude);
                     const lon = parseFloat(row.Longitude);
                     if (!this.map || Number.isNaN(lat) || Number.isNaN(lon)) {
                         alert("لا توجد إحداثيات جغرافية صالحة لهذا السجل");
                         return;
                     }
-                    this.map.setView([lat, lon], 17);
+                    this.map.setView([lat, lon], 17, { animate: true });
                     const marker = this.markersByCaseId[row.CaseID];
-                    if (marker) marker.openPopup();
+                    if (marker) {
+                        setTimeout(() => marker.openPopup(), 220);
+                    }
                 },
                 fitAllVisiblePins() {
                     if (!this.map || !this.markersGroup) return;
-                    const layers = this.markersGroup.getLayers();
-                    if (layers.length === 0) return;
-                    const group = L.featureGroup(layers);
-                    this.map.fitBounds(group.getBounds(), { padding: [25, 25], maxZoom: 15 });
+                    const bounds = L.latLngBounds([]);
+                    (this.tableData || []).forEach(r => {
+                        const lat = parseFloat(r.Latitude);
+                        const lon = parseFloat(r.Longitude);
+                        if (!Number.isNaN(lat) && !Number.isNaN(lon)) bounds.extend([lat, lon]);
+                    });
+                    if (bounds.isValid()) {
+                        this.map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+                    }
                 },
                 switchMapLayer(layerName) {
                     if (!this.map) return;
                     this.currentLayer = layerName;
+                    [this.satelliteLayer, this.labelsLayer, this.streetsLayer].forEach(lyr => {
+                        if (lyr && this.map.hasLayer(lyr)) this.map.removeLayer(lyr);
+                    });
                     if (layerName === 'satellite') {
-                        if (this.streetsLayer && this.map.hasLayer(this.streetsLayer)) this.map.removeLayer(this.streetsLayer);
-                        if (this.satelliteLayer && !this.map.hasLayer(this.satelliteLayer)) this.satelliteLayer.addTo(this.map);
+                        if (this.satelliteLayer) this.satelliteLayer.addTo(this.map);
+                    } else if (layerName === 'hybrid') {
+                        if (this.satelliteLayer) this.satelliteLayer.addTo(this.map);
+                        if (this.labelsLayer) this.labelsLayer.addTo(this.map);
                     } else {
-                        if (this.satelliteLayer && this.map.hasLayer(this.satelliteLayer)) this.map.removeLayer(this.satelliteLayer);
-                        if (this.streetsLayer && !this.map.hasLayer(this.streetsLayer)) this.streetsLayer.addTo(this.map);
+                        if (this.streetsLayer) this.streetsLayer.addTo(this.map);
                     }
                 },
                 captureCurrentLocation() {
@@ -2729,18 +2867,30 @@ def serve_dashboard():
                         return;
                     }
                     try {
-                        this.map = L.map('map', { zoomAnimation: true }).setView([30.165, 31.345], 12);
-                        this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
-                        this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OSM' });
+                        this.map = L.map('map', { zoomAnimation: true, preferCanvas: false }).setView([30.165, 31.345], 12);
+                        this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri World Imagery' });
+                        this.labelsLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri Reference' });
+                        this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OpenStreetMap' });
+
                         this.mapOfflineNotice = !navigator.onLine;
                         const handleTileError = () => { this.mapOfflineNotice = true; };
                         this.satelliteLayer.on('tileerror', handleTileError);
+                        this.labelsLayer.on('tileerror', handleTileError);
                         this.streetsLayer.on('tileerror', handleTileError);
+
+                        this.map.on('mousemove', (e) => {
+                            this.mapCursorCoords = `Lat: ${e.latlng.lat.toFixed(5)} | Lon: ${e.latlng.lng.toFixed(5)}`;
+                        });
+                        this.map.on('mouseout', () => {
+                            this.mapCursorCoords = 'Lat: -- | Lon: --';
+                        });
+
                         window.addEventListener('offline', () => { this.mapOfflineNotice = true; });
                         window.addEventListener('online', () => { this.mapOfflineNotice = false; if(this.map && this.map._loaded) this.map.invalidateSize(); });
                         window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize(); });
+
                         this.satelliteLayer.addTo(this.map);
-                        this.markersGroup = L.layerGroup().addTo(this.map);
+                        this.rebuildMarkersLayer();
                         setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
                     } catch(e) {
                         this.mapOfflineNotice = true;
