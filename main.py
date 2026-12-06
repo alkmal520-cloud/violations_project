@@ -898,11 +898,7 @@ def search_cases(
     if vtype_val:
         params["vtype"] = f"%{vtype_val}%"
         params["vtype_norm"] = f"%{normalize_ar_search(vtype_val)}%"
-       where_clauses.append(
-            '(CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype OR '
-            + _ar_norm_sql('vt."ViolationTypeName"')
-            + ' ILIKE :vtype_norm)'
-        )
+       where_clauses.append('(CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype OR ' + _ar_norm_sql('vt."ViolationTypeName"') + ' ILIKE :vtype_norm)')
 
     if verifiable and verifiable.strip():
         params["verifiable"] = f"%{verifiable.strip()}%"
