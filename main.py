@@ -444,7 +444,12 @@ def get_current_user_payload(credentials: HTTPAuthorizationCredentials = Depends
 
 def _ar_norm_sql(col_expr: str) -> str:
     """تعبير SQL لتطبيع الأحرف العربية في البحث والفلترة"""
-    return f"TRANSLATE(REGEXP_REPLACE(COALESCE(CAST({col_expr} AS TEXT), ''), '[\\u064B-\\u065F\\u0670]', '', 'g'), 'إأآاىة', 'اااييه')"
+    return (
+        "TRANSLATE(REGEXP_REPLACE(COALESCE(CAST("
+        + col_expr
+        + " AS TEXT), ''), '[\\u064B-\\u065F\\u0670]', '', 'g'), 'إأآاىة', 'اااييه')"
+    )
+
 
 def build_filtered_cases_query(
     db: Session,
@@ -464,13 +469,23 @@ def build_filtered_cases_query(
     vtype: Optional[str] = "",
     year: Optional[int] = None,
 ):
-    query = db.query(Case, Offender, Location, ExecutionStatus, Judgement, Reconciliation, ViolationType)\
-              .outerjoin(Offender, Case.CaseID == Offender.CaseID)\
-              .outerjoin(Location, Case.CaseID == Location.CaseID)\
-              .outerjoin(ExecutionStatus, Case.CaseID == ExecutionStatus.CaseID)\
-              .outerjoin(Judgement, Case.CaseID == Judgement.CaseID)\
-              .outerjoin(Reconciliation, Case.CaseID == Reconciliation.CaseID)\
-              .outerjoin(ViolationType, Case.CaseID == ViolationType.CaseID)
+    query = (
+        db.query(
+            Case,
+            Offender,
+            Location,
+            ExecutionStatus,
+            Judgement,
+            Reconciliation,
+            ViolationType,
+        )
+        .outerjoin(Offender, Case.CaseID == Offender.CaseID)
+        .outerjoin(Location, Case.CaseID == Location.CaseID)
+        .outerjoin(ExecutionStatus, Case.CaseID == ExecutionStatus.CaseID)
+        .outerjoin(Judgement, Case.CaseID == Judgement.CaseID)
+        .outerjoin(Reconciliation, Case.CaseID == Reconciliation.CaseID)
+        .outerjoin(ViolationType, Case.CaseID == ViolationType.CaseID)
+    )
 
     if var_code and var_code.strip():
         query = query.filter(Case.VariableCode.ilike(f"%{var_code.strip()}%"))
@@ -486,53 +501,69 @@ def build_filtered_cases_query(
         query = query.filter(Case.Longitude.ilike(f"%{lon.strip()}%"))
 
     if offender and offender.strip():
-        norm_off = normalize_ar_search(offender)
-        query = query.filter(or_(
-            Offender.OffenderName.ilike(f"%{offender.strip()}%"),
-            text(f"{_ar_norm_sql('tbl_offenders.\"OffenderName\"')} ILIKE :norm_off").bindparams(norm_off=f"%{norm_off}%")
-        ))
+        norm_off = f"%{normalize_ar_search(offender)}%"
+        off_norm_expr = _ar_norm_sql('tbl_offenders."OffenderName"')
+        query = query.filter(
+            or_(
+                Offender.OffenderName.ilike(f"%{offender.strip()}%"),
+                text(f"{off_norm_expr} ILIKE :norm_off").bindparams(norm_off=norm_off),
+            )
+        )
+
     if address and address.strip():
         addr_filter = f"%{address.strip()}%"
         norm_addr = f"%{normalize_ar_search(address)}%"
-        query = query.filter(or_(
-            Location.FullAddress.ilike(addr_filter),
-            Location.StreetName.ilike(addr_filter),
-            Offender.OffenderAddress.ilike(addr_filter),
-            text(f"{_ar_norm_sql('tbl_locations.\"FullAddress\"')} ILIKE :norm_addr OR {_ar_norm_sql('tbl_locations.\"StreetName\"')} ILIKE :norm_addr").bindparams(norm_addr=norm_addr)
-        ))
+        addr_full_expr = _ar_norm_sql('tbl_locations."FullAddress"')
+        addr_st_expr = _ar_norm_sql('tbl_locations."StreetName"')
+        query = query.filter(
+            or_(
+                Location.FullAddress.ilike(addr_filter),
+                Location.StreetName.ilike(addr_filter),
+                Offender.OffenderAddress.ilike(addr_filter),
+                text(
+                    f"({addr_full_expr} ILIKE :norm_addr OR {addr_st_expr} ILIKE :norm_addr)"
+                ).bindparams(norm_addr=norm_addr),
+            )
+        )
 
     effective_vtype = (v_type or vtype or "").strip()
     if effective_vtype:
         norm_vt = f"%{normalize_ar_search(effective_vtype)}%"
-        query = query.filter(or_(
-            ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"),
-            text(f"{_ar_norm_sql('tbl_violationtypes.\"ViolationTypeName\"')} ILIKE :norm_vt").bindparams(norm_vt=norm_vt)
-        ))
+        vt_expr = _ar_norm_sql('tbl_violationtypes."ViolationTypeName"')
+        query = query.filter(
+            or_(
+                ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"),
+                text(f"{vt_expr} ILIKE :norm_vt").bindparams(norm_vt=norm_vt),
+            )
+        )
 
     if q and q.strip():
         clean_q = q.strip()
         search_filter = f"%{clean_q}%"
         norm_q = f"%{normalize_ar_search(clean_q)}%"
+        q_off_expr = _ar_norm_sql('tbl_offenders."OffenderName"')
+        q_addr_expr = _ar_norm_sql('tbl_locations."FullAddress"')
+        q_dist_expr = _ar_norm_sql('tbl_locations."DistrictName"')
+        q_vt_expr = _ar_norm_sql('tbl_violationtypes."ViolationTypeName"')
 
-        filters = [
-            Case.VariableCode.ilike(search_filter),
-            Case.CaseNumber.ilike(search_filter),
-            Case.DecisionNumber.ilike(search_filter),
-            Case.Latitude.ilike(search_filter),
-            Case.Longitude.ilike(search_filter),
-            Offender.OffenderName.ilike(search_filter),
-            Offender.NationalID.ilike(search_filter),
-            Location.FullAddress.ilike(search_filter),
-            Location.DistrictName.ilike(search_filter),
-            ViolationType.ViolationTypeName.ilike(search_filter),
-            text(f"""(
-                {_ar_norm_sql('tbl_offenders."OffenderName"')} ILIKE :norm_q OR
-                {_ar_norm_sql('tbl_locations."FullAddress"')} ILIKE :norm_q OR
-                {_ar_norm_sql('tbl_locations."DistrictName"')} ILIKE :norm_q OR
-                {_ar_norm_sql('tbl_violationtypes."ViolationTypeName"')} ILIKE :norm_q
-            )""").bindparams(norm_q=norm_q)
-        ]
-        query = query.filter(or_(*filters))
+        query = query.filter(
+            or_(
+                Case.VariableCode.ilike(search_filter),
+                Case.CaseNumber.ilike(search_filter),
+                Case.DecisionNumber.ilike(search_filter),
+                Case.Latitude.ilike(search_filter),
+                Case.Longitude.ilike(search_filter),
+                Offender.OffenderName.ilike(search_filter),
+                Offender.NationalID.ilike(search_filter),
+                Location.FullAddress.ilike(search_filter),
+                Location.DistrictName.ilike(search_filter),
+                ViolationType.ViolationTypeName.ilike(search_filter),
+                text(
+                    f"({q_off_expr} ILIKE :norm_q OR {q_addr_expr} ILIKE :norm_q OR "
+                    f"{q_dist_expr} ILIKE :norm_q OR {q_vt_expr} ILIKE :norm_q)"
+                ).bindparams(norm_q=norm_q),
+            )
+        )
 
     if verifiable and verifiable.strip():
         query = query.filter(ExecutionStatus.VerifiableState == verifiable.strip())
@@ -540,10 +571,13 @@ def build_filtered_cases_query(
         query = query.filter(ExecutionStatus.ExecutionStatusName == status.strip())
     if district and district.strip():
         norm_dist = f"%{normalize_ar_search(district)}%"
-        query = query.filter(or_(
-            Location.DistrictName.ilike(f"%{district.strip()}%"),
-            text(f"{_ar_norm_sql('tbl_locations.\"DistrictName\"')} ILIKE :norm_dist").bindparams(norm_dist=norm_dist)
-        ))
+        dist_expr = _ar_norm_sql('tbl_locations."DistrictName"')
+        query = query.filter(
+            or_(
+                Location.DistrictName.ilike(f"%{district.strip()}%"),
+                text(f"{dist_expr} ILIKE :norm_dist").bindparams(norm_dist=norm_dist),
+            )
+        )
     if year is not None:
         query = query.filter(Case.year == year)
 
