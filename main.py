@@ -1593,7 +1593,7 @@ def export_kml(
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
-# --- الواجهة الأمامية الشاملة برؤية بصرية راقية ودائرة رسم بياني مكبرة ودبابيس نظيفة ---
+# --- الواجهة الأمامية الشاملة برؤية بصرية فائقة وخريطة موسعة ودبابيس احترافية ---
 @app.get("/", response_class=HTMLResponse)
 def serve_dashboard():
     return """
@@ -1604,45 +1604,72 @@ def serve_dashboard():
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>نظام إدارة المحاضر - المنظومة السيادية المؤمنة (JWT & RBAC)</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script defer src="/static/alpine.min.js"></script>
     <script src="/static/chart.umd.min.js"></script>
 
-    <!-- تحميل مكتبة Leaflet محلياً أولاً مع احتياطي تلقائي من CDN -->
+    <!-- تحميل مكتبة Leaflet محلياً أولاً مع احتياطي تلقائي من CDN وتجميع الدبابيس -->
     <link rel="stylesheet" href="/static/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';" />
     <script src="/static/leaflet.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';document.head.appendChild(s);"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <style>
-        body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important; }
-        #map { height: 390px; width: 100%; border-radius: 0.85rem; z-index: 10; }
+        body {
+            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important;
+            background-image:
+                radial-gradient(at 12% 8%, rgba(37, 99, 235, 0.11) 0px, transparent 48%),
+                radial-gradient(at 88% 12%, rgba(16, 185, 129, 0.08) 0px, transparent 45%);
+        }
+        #map {
+            height: 430px;
+            width: 100%;
+            border-radius: 1rem;
+            z-index: 10;
+            box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
+        }
         .clean-pin-marker { background: transparent !important; border: none !important; }
         .clean-pin-box {
             position: relative;
-            width: 28px;
-            height: 38px;
+            width: 30px;
+            height: 40px;
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            transition: transform 0.16s ease, filter 0.16s ease;
-            filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.42));
+            transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+            filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.48));
         }
         .clean-pin-box:hover,
         .clean-pin-box.is-active {
-            transform: scale(1.18) translateY(-2px);
-            filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.55));
+            transform: scale(1.22) translateY(-3px);
+            filter: drop-shadow(0 7px 12px rgba(2, 6, 23, 0.65));
+        }
+        .sovereign-cluster {
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.92));
+            border: 2px solid rgba(56, 189, 248, 0.75);
+            color: #f8fafc;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 12px;
+            box-shadow: 0 6px 16px rgba(2, 6, 23, 0.55), 0 0 0 3px rgba(56, 189, 248, 0.18);
         }
         .leaflet-popup-content-wrapper {
-            background: #0f172a;
+            background: rgba(15, 23, 42, 0.97);
+            backdrop-filter: blur(10px);
             color: #f8fafc;
-            border: 1px solid #334155;
-            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            border-radius: 14px;
             font-family: 'Cairo', sans-serif;
             direction: rtl;
             text-align: right;
-            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45);
+            box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55);
         }
-        .leaflet-popup-tip { background: #0f172a; border: 1px solid #334155; }
+        .leaflet-popup-tip { background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(148, 163, 184, 0.24); }
         .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }
         .leaflet-container a.leaflet-popup-close-button:hover { color: #ffffff; }
         [x-cloak] { display: none !important; }
@@ -1651,10 +1678,10 @@ def serve_dashboard():
 <body class="bg-slate-950 text-slate-100 font-sans antialiased select-text" x-data="appData()">
 
     <!-- شاشة تسجيل الدخول السيادية -->
-    <div x-show="!isLoggedIn" class="fixed inset-0 bg-slate-950 z-50 flex items-center justify-center p-4">
-        <div class="bg-slate-900/95 border border-slate-800 w-full max-w-md p-8 rounded-3xl shadow-2xl space-y-6">
+    <div x-show="!isLoggedIn" class="fixed inset-0 bg-slate-950/95 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900/95 border border-slate-800/90 w-full max-w-md p-8 rounded-3xl shadow-2xl space-y-6">
             <div class="text-center space-y-2">
-                <div class="bg-blue-600/15 text-blue-400 w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border border-blue-500/30 text-2xl shadow-inner"><i class="fa-solid fa-shield-halved"></i></div>
+                <div class="bg-gradient-to-br from-blue-600/20 to-indigo-600/20 text-blue-400 w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border border-blue-500/30 text-2xl shadow-inner"><i class="fa-solid fa-shield-halved"></i></div>
                 <h2 class="text-xl font-black text-white">البوابة السيادية المؤمنة</h2>
                 <p class="text-xs text-slate-400">أدخل بيانات الاعتماد الرسمية للمتابعة</p>
             </div>
@@ -1674,10 +1701,10 @@ def serve_dashboard():
     </div>
 
     <!-- Header السيادي -->
-    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-6 py-4 flex flex-col lg:flex-row justify-between items-center gap-4 shadow-xl sticky top-0 z-40">
+    <header class="bg-slate-900/85 backdrop-blur-xl border-b border-slate-800/90 px-6 py-4 flex flex-col lg:flex-row justify-between items-center gap-4 shadow-xl sticky top-0 z-40">
         <div class="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
             <div class="flex items-center gap-3">
-                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 rounded-xl shadow-md text-white"><i class="fa-solid fa-building-shield text-xl"></i></div>
+                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 rounded-xl shadow-md shadow-blue-950/60 text-white"><i class="fa-solid fa-building-shield text-xl"></i></div>
                 <div>
                     <h1 class="text-base sm:text-lg font-extrabold tracking-wide text-white">نظام إدارة المحاضر والمخالفات (المنظومة السيادية المؤمنة)</h1>
                     <p class="text-xs text-slate-400">المستخدم النشط: <span class="text-emerald-400 font-bold" x-text="currentUser"></span> (<span class="text-amber-400" x-text="currentRole"></span>)</p>
@@ -1686,7 +1713,7 @@ def serve_dashboard():
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap justify-end w-full lg:w-auto">
-            <button @click="openModal()" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 shadow cursor-pointer text-white"><i class="fa-solid fa-plus"></i> إضافة محضر</button>
+            <button @click="openModal()" class="bg-gradient-to-l from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 shadow cursor-pointer text-white"><i class="fa-solid fa-plus"></i> إضافة محضر</button>
             
             <button @click="loadData(currentPage); loadStats();" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-xl text-sm font-semibold shadow cursor-pointer flex items-center gap-2 text-white transition">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1703,7 +1730,7 @@ def serve_dashboard():
                 </div>
             </template>
             
-            <div class="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+            <div class="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-xl border border-slate-800/90">
                 <button @click="exportToExcel()" :disabled="isExporting" class="bg-emerald-600/15 hover:bg-emerald-600 disabled:opacity-50 text-emerald-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-excel"></i> إكسل</button>
                 <button @click="exportToPDF()" :disabled="isExporting" class="bg-amber-600/15 hover:bg-amber-600 disabled:opacity-50 text-amber-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-pdf"></i> PDF</button>
                 <button @click="printFilteredReport()" :disabled="isExporting" class="bg-cyan-600/15 hover:bg-cyan-600 disabled:opacity-50 text-cyan-300 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-print"></i> طباعة</button>
@@ -1714,51 +1741,51 @@ def serve_dashboard():
         </div>
     </header>
 
-    <main class="p-6 max-w-[1720px] mx-auto space-y-6">
+    <main class="p-6 max-w-[1780px] mx-auto space-y-6">
         <!-- الإحصائيات -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-blue-500/30 transition">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-lg flex items-center justify-between hover:border-blue-500/35 transition">
                 <div><p class="text-xs text-slate-400">إجمالي السجلات (PostgreSQL)</p><h3 class="text-2xl font-black text-blue-400 mt-1" x-text="stats.total_cases ? stats.total_cases.toLocaleString() : '0'"></h3></div>
                 <div class="bg-blue-600/15 text-blue-400 p-3 rounded-xl border border-blue-500/25"><i class="fa-solid fa-database text-xl"></i></div>
             </div>
-            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-emerald-500/30 transition">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-lg flex items-center justify-between hover:border-emerald-500/35 transition">
                 <div><p class="text-xs text-slate-400">النتائج المفلترة</p><h3 class="text-2xl font-black text-emerald-400 mt-1" x-text="totalRecords.toLocaleString()"></h3></div>
                 <div class="bg-emerald-600/15 text-emerald-400 p-3 rounded-xl border border-emerald-500/25"><i class="fa-solid fa-filter-circle-dollar text-xl"></i></div>
             </div>
-            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-amber-500/30 transition">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-lg flex items-center justify-between hover:border-amber-500/35 transition">
                 <div><p class="text-xs text-slate-400">الحالة النشطة</p><h3 class="text-base font-bold text-amber-400 mt-1" x-text="statusFilter ? statusFilter : 'الكل'"></h3></div>
                 <div class="bg-amber-600/15 text-amber-400 p-3 rounded-xl border border-amber-500/25"><i class="fa-solid fa-bars-progress text-xl"></i></div>
             </div>
-            <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg flex items-center justify-between hover:border-purple-500/30 transition">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-lg flex items-center justify-between hover:border-purple-500/35 transition">
                 <div><p class="text-xs text-slate-400">السجلات المكودة</p><h3 class="text-2xl font-black text-purple-400 mt-1" x-text="stats.variable_coded_count ? stats.variable_coded_count.toLocaleString() : '0'"></h3></div>
                 <div class="bg-purple-600/15 text-purple-400 p-3 rounded-xl border border-purple-500/25"><i class="fa-solid fa-barcode text-xl"></i></div>
             </div>
         </div>
 
-        <!-- الخريطة الطبيعية الأنيقة والرسم البياني المكبر المتناسق -->
+        <!-- الخريطة الموسعة الفائقة وكرت الرسم البياني المدمج المتناسق -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl lg:col-span-5 flex flex-col justify-between">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-4 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-1">
                     <div>
-                        <h3 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
-                        <p class="text-[11px] text-slate-400 mt-0.5">انقر على أي شريحة لتصفية الجدول والخريطة</p>
+                        <h3 class="text-sm font-extrabold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">انقر على شريحة لتصفية الخريطة والجدول</p>
                     </div>
-                    <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
+                    <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="text-[11px] bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
-                <div class="relative w-full h-[355px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
+                <div class="relative w-full h-[335px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
 
-            <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl lg:col-span-7 flex flex-col justify-between">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-5 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-8 flex flex-col justify-between">
                 <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
                     <div class="flex items-center gap-2.5 flex-wrap">
-                        <h3 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> الخريطة الجغرافية</h3>
+                        <h3 class="text-sm font-extrabold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> الخريطة الجغرافية التفاعلية</h3>
                         <span class="bg-slate-950/90 border border-slate-700/80 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
                     </div>
                     <div class="flex gap-1.5 items-center flex-wrap">
-                        <button @click="fitAllVisiblePins()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700" title="توسيط الدبابيس الظاهرة">توسيط 🎯</button>
-                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
-                        <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
-                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-800 text-slate-300 border border-slate-700': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
+                        <button @click="fitAllVisiblePins()" class="bg-slate-800/90 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700/80" title="توسيط الدبابيس الظاهرة">توسيط 🎯</button>
+                        <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
+                        <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
+                        <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
                     </div>
                 </div>
 
@@ -1769,12 +1796,12 @@ def serve_dashboard():
                 </div>
 
                 <!-- مفتاح ألوان الدبابيس -->
-                <div class="flex items-center justify-between flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
+                <div class="flex items-center justify-between flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-800/80 text-[11px] text-slate-300">
                     <div class="flex items-center gap-4 flex-wrap">
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> تنفيذ كلي / تم التنفيذ</span>
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span> تنفيذ جزئي</span>
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> موقوف / قيد المراجعة / تصالح</span>
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> لم يتم التنفيذ / مغلق / متعذر</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block shadow-sm"></span> تنفيذ كلي / تم التنفيذ</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block shadow-sm"></span> تنفيذ جزئي</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block shadow-sm"></span> موقوف / قيد المراجعة / تصالح</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block shadow-sm"></span> لم يتم التنفيذ / مغلق / متعذر</span>
                     </div>
                     <span class="text-slate-400 font-mono" x-text="mapCursorCoords"></span>
                 </div>
@@ -1782,7 +1809,7 @@ def serve_dashboard():
         </div>
 
         <!-- أدوات البحث المتقدم الشاملة -->
-        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 space-y-3.5 shadow-lg">
+        <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 space-y-3.5 shadow-lg">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
@@ -1854,7 +1881,7 @@ def serve_dashboard():
                 <input type="text" x-model="searchLon" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
             </div>
 
-            <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-800">
+            <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-800/80">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
                     <input type="text" x-model="searchQuery" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
@@ -1867,11 +1894,11 @@ def serve_dashboard():
         </div>
 
         <!-- جدول العرض الرئيسي -->
-        <div class="bg-slate-900/90 rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
+        <div class="bg-slate-900/90 backdrop-blur-sm rounded-2xl border border-slate-800/90 overflow-hidden shadow-xl">
             <div class="overflow-x-auto">
                 <table class="w-full text-right border-collapse">
                     <thead>
-                        <tr class="bg-slate-900 border-b border-slate-800 text-slate-400 text-xs uppercase">
+                        <tr class="bg-slate-950/80 border-b border-slate-800 text-slate-400 text-xs uppercase">
                             <th class="p-4">#</th>
                             <th class="p-4">كود المتغير</th>
                             <th class="p-4">رقم المحضر</th>
@@ -2504,26 +2531,26 @@ def serve_dashboard():
                             labels: labels,
                             datasets: [{
                                 data: values,
-                                backgroundColor: ['#10b981', '#0ea5e9', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
+                                backgroundColor: ['#10b981', '#0ea5e9', '#f59e0b', '#f43f5e', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'],
                                 borderColor: '#0f172a',
                                 borderWidth: 2,
-                                hoverOffset: 8
+                                hoverOffset: 6
                             }]
                         },
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
-                            cutout: '52%',
-                            radius: '92%',
-                            layout: { padding: { top: 2, bottom: 2, left: 2, right: 2 } },
+                            cutout: '56%',
+                            radius: '84%',
+                            layout: { padding: { top: 2, bottom: 2, left: 4, right: 4 } },
                             plugins: {
                                 legend: {
                                     position: 'bottom',
                                     labels: {
                                         color: '#cbd5e1',
-                                        boxWidth: 11,
-                                        padding: 10,
-                                        font: { family: 'Cairo', size: 11.5, weight: '600' }
+                                        boxWidth: 10,
+                                        padding: 8,
+                                        font: { family: 'Cairo', size: 11, weight: '600' }
                                     }
                                 }
                             },
@@ -2601,12 +2628,35 @@ def serve_dashboard():
                         popupAnchor: [0, -32]
                     });
                 },
+                ensureMarkersContainer() {
+                    if (!this.map || typeof L === 'undefined') return null;
+                    if (!this.markersLayer) {
+                        if (typeof L.markerClusterGroup === 'function') {
+                            this.markersLayer = L.markerClusterGroup({
+                                maxClusterRadius: 42,
+                                spiderfyOnMaxZoom: true,
+                                showCoverageOnHover: false,
+                                zoomToBoundsOnClick: true,
+                                iconCreateFunction: (cluster) => {
+                                    const n = cluster.getChildCount();
+                                    return L.divIcon({
+                                        html: `<div class="sovereign-cluster w-9 h-9 font-mono">${n}</div>`,
+                                        className: 'clean-pin-marker',
+                                        iconSize: [36, 36]
+                                    });
+                                }
+                            }).addTo(this.map);
+                        } else {
+                            this.markersLayer = L.layerGroup().addTo(this.map);
+                        }
+                    }
+                    return this.markersLayer;
+                },
                 updateMapPins(rows) {
                     if (!this.map || typeof L === 'undefined') return;
-                    if (!this.markersLayer) {
-                        this.markersLayer = L.layerGroup().addTo(this.map);
-                    }
-                    this.markersLayer.clearLayers();
+                    const container = this.ensureMarkersContainer();
+                    if (!container) return;
+                    container.clearLayers();
                     this.markersByCaseId = {};
                     let count = 0;
                     const bounds = [];
@@ -2620,8 +2670,8 @@ def serve_dashboard():
                             const pinIcon = this.createCleanPinIcon(theme, isSel, `${r.CaseID || idx}`);
 
                             const popupHtml = `
-                                <div class="text-xs leading-6 min-w-[210px]">
-                                    <div class="font-black text-amber-400 border-b border-slate-700 pb-1 mb-1.5">${r.OffenderName || 'غير مسجل'}</div>
+                                <div class="text-xs leading-6 min-w-[220px]">
+                                    <div class="font-black text-amber-400 border-b border-slate-700/80 pb-1 mb-1.5">${r.OffenderName || 'غير مسجل'}</div>
                                     <div><span class="text-slate-400">رقم المحضر:</span> <strong class="text-sky-300 font-mono">${r.CaseNumber || '-'}</strong></div>
                                     <div><span class="text-slate-400">كود المتغير:</span> <strong class="text-emerald-300 font-mono">${r.VariableCode || '-'}</strong></div>
                                     <div><span class="text-slate-400">حالة التنفيذ:</span> <strong class="text-white">${r.ExecutionStatusName || '-'}</strong></div>
@@ -2639,7 +2689,7 @@ def serve_dashboard():
                                 this.selectedCaseId = r.CaseID;
                             });
 
-                            marker.addTo(this.markersLayer);
+                            container.addLayer(marker);
                             this.markersByCaseId[r.CaseID] = marker;
                             bounds.push([lat, lon]);
                             count++;
@@ -2664,7 +2714,13 @@ def serve_dashboard():
                     this.map.setView([lat, lon], 17, { animate: true });
                     const marker = this.markersByCaseId[row.CaseID];
                     if (marker) {
-                        setTimeout(() => marker.openPopup(), 220);
+                        setTimeout(() => {
+                            if (typeof this.markersLayer.zoomToShowLayer === 'function') {
+                                this.markersLayer.zoomToShowLayer(marker, () => marker.openPopup());
+                            } else {
+                                marker.openPopup();
+                            }
+                        }, 220);
                     }
                 },
                 fitAllVisiblePins() {
@@ -2899,7 +2955,7 @@ def serve_dashboard():
                         window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize(); });
 
                         this.satelliteLayer.addTo(this.map);
-                        this.markersLayer = L.layerGroup().addTo(this.map);
+                        this.ensureMarkersContainer();
                         setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
                     } catch(e) {
                         this.mapOfflineNotice = true;
