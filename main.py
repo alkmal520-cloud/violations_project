@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, Float, Date, func, or_, and_, text
+from sqlalchemy import create_engine, Column, BigInteger, Text, Boolean, Float, Date, Index, func, or_, and_, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from passlib.context import CryptContext
 import jwt
@@ -96,6 +96,18 @@ def ar_text(text):
         return get_display(reshaped_text)
     except Exception:
         return s
+
+def normalize_ar_search(val: Optional[str]) -> str:
+    """تطبيع النصوص العربية لرفع دقة الفلترة والبحث دون التأثير على البيانات المخزنة"""
+    if not val:
+        return ""
+    s = str(val).strip()
+    s = re.sub(r'[إأآا]', 'ا', s)
+    s = re.sub(r'ى', 'ي', s)
+    s = re.sub(r'ة', 'ه', s)
+    s = re.sub(r'[\u064B-\u065F\u0670]', '', s)
+    s = re.sub(r'\s+', ' ', s)
+    return s
 
 def parse_optional_date(val: Optional[str]) -> Optional[date]:
     if not val or not str(val).strip():
@@ -246,7 +258,7 @@ engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True, pool_size=20
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-# --- النماذج والجداول السيادية ---
+# --- النماذج والجداول السيادية المرتبطة بـ CaseID مع فهارس عالية الأداء ---
 class User(Base):
     __tablename__ = "tbl_users"
     UserID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
@@ -268,8 +280,12 @@ class AuditLog(Base):
 
 class Case(Base):
     __tablename__ = "tbl_cases"
+    __table_args__ = (
+        Index("ix_cases_year_serial", "year", "SerialNo"),
+        Index("ix_cases_var_case_no", "VariableCode", "CaseNumber"),
+    )
     CaseID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    SerialNo = Column(BigInteger, nullable=True)
+    SerialNo = Column(BigInteger, index=True, nullable=True)
     VariableCode = Column(Text, index=True, nullable=True)
     VariableDate = Column(Text, nullable=True)
     CaseNumber = Column(Text, index=True, nullable=True)
@@ -286,8 +302,11 @@ class Case(Base):
 
 class Offender(Base):
     __tablename__ = "tbl_offenders"
+    __table_args__ = (
+        Index("ix_offenders_case_id", "CaseID"),
+    )
     OffenderID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     OffenderName = Column(Text, index=True, nullable=True)
     NationalID = Column(Text, index=True, nullable=True)
     OffenderAddress = Column(Text, nullable=True)
@@ -296,8 +315,12 @@ class Offender(Base):
 
 class Location(Base):
     __tablename__ = "tbl_locations"
+    __table_args__ = (
+        Index("ix_locations_case_id", "CaseID"),
+        Index("ix_locations_district_street", "DistrictName", "StreetName"),
+    )
     LocationID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     StreetName = Column(Text, index=True, nullable=True)
     DistrictName = Column(Text, index=True, nullable=True)
     FullAddress = Column(Text, nullable=True)
@@ -305,8 +328,12 @@ class Location(Base):
 
 class ExecutionStatus(Base):
     __tablename__ = "tbl_executionstatus"
+    __table_args__ = (
+        Index("ix_exec_case_id", "CaseID"),
+        Index("ix_exec_status_verifiable", "ExecutionStatusName", "VerifiableState"),
+    )
     ExecutionStatusID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     ExecutionStatusName = Column(Text, index=True, nullable=True)
     VerifiableState = Column(Text, index=True, nullable=True)
     InabilityReportNumber = Column(Text, nullable=True)
@@ -319,8 +346,11 @@ class ExecutionStatus(Base):
 
 class Judgement(Base):
     __tablename__ = "tbl_judgements"
+    __table_args__ = (
+        Index("ix_judgements_case_id", "CaseID"),
+    )
     JudgementID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     HasAppeal = Column(Boolean, nullable=True)
     CourtDecision = Column(Text, nullable=True)
     CourtDecisionDate = Column(Text, nullable=True)
@@ -336,8 +366,11 @@ class Judgement(Base):
 
 class Reconciliation(Base):
     __tablename__ = "tbl_reconciliation"
+    __table_args__ = (
+        Index("ix_reconciliation_case_id", "CaseID"),
+    )
     ReconciliationID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     ReconciliationNumber = Column(Text, nullable=True)
     ReconciliationDate = Column(Text, nullable=True)
     FineAmount = Column(Text, nullable=True)
@@ -347,15 +380,21 @@ class Reconciliation(Base):
 
 class ViolationType(Base):
     __tablename__ = "tbl_violationtypes"
+    __table_args__ = (
+        Index("ix_vtypes_case_id", "CaseID"),
+    )
     ViolationTypeID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
-    ViolationTypeName = Column(Text, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
+    ViolationTypeName = Column(Text, index=True, nullable=True)
     ViolationDescription = Column(Text, nullable=True)
 
 class Archive(Base):
     __tablename__ = "tbl_Archive"
+    __table_args__ = (
+        Index("ix_archive_case_id", "CaseID"),
+    )
     ArchiveID = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
-    CaseID = Column(BigInteger, nullable=True)
+    CaseID = Column(BigInteger, index=True, nullable=True)
     FileType = Column(Text, nullable=True)
     FileName = Column(Text, nullable=True)
     FilePath = Column(Text, nullable=True)
@@ -363,7 +402,7 @@ class Archive(Base):
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.1")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.2")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -402,6 +441,10 @@ def log_audit(db: Session, username: str, action: str, table: str, details: str)
 
 def get_current_user_payload(credentials: HTTPAuthorizationCredentials = Depends(security)):
     return decode_access_token(credentials.credentials)
+
+def _ar_norm_sql(col_expr: str) -> str:
+    """تعبير SQL لتطبيع الأحرف العربية في البحث والفلترة"""
+    return f"TRANSLATE(REGEXP_REPLACE(COALESCE(CAST({col_expr} AS TEXT), ''), '[\\u064B-\\u065F\\u0670]', '', 'g'), 'إأآاىة', 'اااييه')"
 
 def build_filtered_cases_query(
     db: Session,
@@ -443,22 +486,33 @@ def build_filtered_cases_query(
         query = query.filter(Case.Longitude.ilike(f"%{lon.strip()}%"))
 
     if offender and offender.strip():
-        query = query.filter(Offender.OffenderName.ilike(f"%{offender.strip()}%"))
+        norm_off = normalize_ar_search(offender)
+        query = query.filter(or_(
+            Offender.OffenderName.ilike(f"%{offender.strip()}%"),
+            text(f"{_ar_norm_sql('tbl_offenders.\"OffenderName\"')} ILIKE :norm_off").bindparams(norm_off=f"%{norm_off}%")
+        ))
     if address and address.strip():
         addr_filter = f"%{address.strip()}%"
+        norm_addr = f"%{normalize_ar_search(address)}%"
         query = query.filter(or_(
             Location.FullAddress.ilike(addr_filter),
             Location.StreetName.ilike(addr_filter),
-            Offender.OffenderAddress.ilike(addr_filter)
+            Offender.OffenderAddress.ilike(addr_filter),
+            text(f"{_ar_norm_sql('tbl_locations.\"FullAddress\"')} ILIKE :norm_addr OR {_ar_norm_sql('tbl_locations.\"StreetName\"')} ILIKE :norm_addr").bindparams(norm_addr=norm_addr)
         ))
 
     effective_vtype = (v_type or vtype or "").strip()
     if effective_vtype:
-        query = query.filter(ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"))
+        norm_vt = f"%{normalize_ar_search(effective_vtype)}%"
+        query = query.filter(or_(
+            ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"),
+            text(f"{_ar_norm_sql('tbl_violationtypes.\"ViolationTypeName\"')} ILIKE :norm_vt").bindparams(norm_vt=norm_vt)
+        ))
 
     if q and q.strip():
         clean_q = q.strip()
         search_filter = f"%{clean_q}%"
+        norm_q = f"%{normalize_ar_search(clean_q)}%"
 
         filters = [
             Case.VariableCode.ilike(search_filter),
@@ -470,7 +524,13 @@ def build_filtered_cases_query(
             Offender.NationalID.ilike(search_filter),
             Location.FullAddress.ilike(search_filter),
             Location.DistrictName.ilike(search_filter),
-            ViolationType.ViolationTypeName.ilike(search_filter)
+            ViolationType.ViolationTypeName.ilike(search_filter),
+            text(f"""(
+                {_ar_norm_sql('tbl_offenders."OffenderName"')} ILIKE :norm_q OR
+                {_ar_norm_sql('tbl_locations."FullAddress"')} ILIKE :norm_q OR
+                {_ar_norm_sql('tbl_locations."DistrictName"')} ILIKE :norm_q OR
+                {_ar_norm_sql('tbl_violationtypes."ViolationTypeName"')} ILIKE :norm_q
+            )""").bindparams(norm_q=norm_q)
         ]
         query = query.filter(or_(*filters))
 
@@ -479,7 +539,11 @@ def build_filtered_cases_query(
     if status and status.strip():
         query = query.filter(ExecutionStatus.ExecutionStatusName == status.strip())
     if district and district.strip():
-        query = query.filter(Location.DistrictName.ilike(f"%{district.strip()}%"))
+        norm_dist = f"%{normalize_ar_search(district)}%"
+        query = query.filter(or_(
+            Location.DistrictName.ilike(f"%{district.strip()}%"),
+            text(f"{_ar_norm_sql('tbl_locations.\"DistrictName\"')} ILIKE :norm_dist").bindparams(norm_dist=norm_dist)
+        ))
     if year is not None:
         query = query.filter(Case.year == year)
 
@@ -702,7 +766,7 @@ def download_backup(filename: str, token: Optional[str] = Query(None), db: Sessi
         return FileResponse(file_path, filename=safe_name, media_type='application/json')
     raise HTTPException(status_code=404, detail="الملف غير موجود")
 
-# --- محرك البحث الفائق والمحسن ---
+# --- محرك البحث الفائق والفلترة الذكية المحسنة ---
 @app.get("/api/cases/search")
 def search_cases(
     q: Optional[str] = "",
@@ -719,7 +783,7 @@ def search_cases(
     status: Optional[str] = "",
     district: Optional[str] = "",
     vtype: Optional[str] = "",
-    year: Optional[int] = None,
+    year: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
     user_data: dict = Depends(get_current_user_payload),
@@ -733,7 +797,8 @@ def search_cases(
     if q and q.strip():
         clean_q = q.strip()
         params["q_like"] = f"%{clean_q}%"
-        where_clauses.append("""(
+        params["q_norm"] = f"%{normalize_ar_search(clean_q)}%"
+        where_clauses.append(f"""(
             CAST(c."VariableCode" AS TEXT) ILIKE :q_like OR
             CAST(c."CaseNumber" AS TEXT) ILIKE :q_like OR
             CAST(c."DecisionNumber" AS TEXT) ILIKE :q_like OR
@@ -743,7 +808,11 @@ def search_cases(
             CAST(o."NationalID" AS TEXT) ILIKE :q_like OR
             CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR
             CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR
-            CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like
+            CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like OR
+            {_ar_norm_sql('o."OffenderName"')} ILIKE :q_norm OR
+            {_ar_norm_sql('l."FullAddress"')} ILIKE :q_norm OR
+            {_ar_norm_sql('l."DistrictName"')} ILIKE :q_norm OR
+            {_ar_norm_sql('vt."ViolationTypeName"')} ILIKE :q_norm
         )""")
 
     if var_code and var_code.strip():
@@ -772,15 +841,23 @@ def search_cases(
 
     if offender and offender.strip():
         params["offender"] = f"%{offender.strip()}%"
-        where_clauses.append('CAST(o."OffenderName" AS TEXT) ILIKE :offender')
+        params["offender_norm"] = f"%{normalize_ar_search(offender)}%"
+        where_clauses.append(f'(CAST(o."OffenderName" AS TEXT) ILIKE :offender OR {_ar_norm_sql(\'o."OffenderName"\')} ILIKE :offender_norm)')
 
     if address and address.strip():
         params["address"] = f"%{address.strip()}%"
-        where_clauses.append('CAST(l."FullAddress" AS TEXT) ILIKE :address')
+        params["address_norm"] = f"%{normalize_ar_search(address)}%"
+        where_clauses.append(f"""(
+            CAST(l."FullAddress" AS TEXT) ILIKE :address OR
+            CAST(l."StreetName" AS TEXT) ILIKE :address OR
+            {_ar_norm_sql('l."FullAddress"')} ILIKE :address_norm OR
+            {_ar_norm_sql('l."StreetName"')} ILIKE :address_norm
+        )""")
 
     if vtype_val:
         params["vtype"] = f"%{vtype_val}%"
-        where_clauses.append('CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype')
+        params["vtype_norm"] = f"%{normalize_ar_search(vtype_val)}%"
+        where_clauses.append(f'(CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype OR {_ar_norm_sql(\'vt."ViolationTypeName"\')} ILIKE :vtype_norm)')
 
     if verifiable and verifiable.strip():
         params["verifiable"] = f"%{verifiable.strip()}%"
@@ -792,10 +869,12 @@ def search_cases(
 
     if district and district.strip():
         params["district"] = f"%{district.strip()}%"
-        where_clauses.append('CAST(l."DistrictName" AS TEXT) ILIKE :district')
+        params["district_norm"] = f"%{normalize_ar_search(district)}%"
+        where_clauses.append(f'(CAST(l."DistrictName" AS TEXT) ILIKE :district OR {_ar_norm_sql(\'l."DistrictName"\')} ILIKE :district_norm)')
 
-    if year is not None:
-        params["year"] = year
+    parsed_year = parse_optional_year(year)
+    if parsed_year is not None:
+        params["year"] = parsed_year
         where_clauses.append('c."year" = :year')
 
     where_sql = " AND ".join(where_clauses)
@@ -1593,7 +1672,7 @@ def export_kml(
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
-# --- الواجهة الأمامية الشاملة برؤية بصرية فائقة وخريطة موسعة ودبابيس احترافية ---
+# --- الواجهة الأمامية الشاملة برؤية بصرية فائقة وفلترة متطورة ---
 @app.get("/", response_class=HTMLResponse)
 def serve_dashboard():
     return """
@@ -1887,7 +1966,7 @@ def serve_dashboard():
                     <input type="text" x-model="searchQuery" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input="yearFilter = yearFilter.replace(/[^0-9]/g, '');" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
                     <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-700 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
@@ -2448,7 +2527,7 @@ def serve_dashboard():
                     if (this.statusFilter && this.statusFilter.trim()) params.append('status', this.statusFilter.trim());
                     if (this.districtFilter && this.districtFilter.trim()) params.append('district', this.districtFilter.trim());
                     if (this.vtypeFilter && this.vtypeFilter.trim()) params.append('vtype', this.vtypeFilter.trim());
-                    let cleanYear = String(this.yearFilter || '').trim();
+                    let cleanYear = String(this.yearFilter || '').replace(/[^0-9]/g, '').trim();
                     if (cleanYear && /^\d+$/.test(cleanYear)) {
                         params.append('year', cleanYear);
                     }
@@ -2467,6 +2546,7 @@ def serve_dashboard():
                             this.authToken = data.access_token;
                             this.currentUser = data.username;
                             this.currentRole = data.role;
+                            this.yearFilter = '';
                             this.shouldAutoFitMap = true;
                             this.$nextTick(() => {
                                 this.waitForLeafletAndInit(() => {
@@ -2496,6 +2576,7 @@ def serve_dashboard():
                     this.currentRole = '';
                     this.authToken = '';
                     this.selectedCaseId = null;
+                    this.yearFilter = '';
                     this.loginForm = { username: '', password: '' };
                 },
                 async loadStats() {
