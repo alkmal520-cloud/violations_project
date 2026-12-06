@@ -889,12 +889,11 @@ def search_cases(
     if address and address.strip():
         params["address"] = f"%{address.strip()}%"
         params["address_norm"] = f"%{normalize_ar_search(address)}%"
-        where_clauses.append(f"""(
-            CAST(l."FullAddress" AS TEXT) ILIKE :address OR
-            CAST(l."StreetName" AS TEXT) ILIKE :address OR
-            {_ar_norm_sql('l."FullAddress"')} ILIKE :address_norm OR
-            {_ar_norm_sql('l."StreetName"')} ILIKE :address_norm
-        )""")
+        where_clauses.append(
+            '(CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype OR '
+            + _ar_norm_sql('vt."ViolationTypeName"')
+            + ' ILIKE :vtype_norm)'
+        )
 
     if vtype_val:
         params["vtype"] = f"%{vtype_val}%"
