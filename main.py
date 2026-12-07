@@ -97,6 +97,25 @@ def ar_text(text):
     except Exception:
         return s
 
+def normalize_search_text(val: Optional[str]) -> str:
+    if not val:
+        return ""
+    s = str(val).strip()
+    # تحويل الأرقام العربية والهندية إلى لاتينية موحدة
+    arabic_digits = "٠١٢٣٤٥٦٧٨٩"
+    persian_digits = "۰۱۲۳۴۵۶۷۸۹"
+    for i, ch in enumerate(arabic_digits):
+        s = s.replace(ch, str(i))
+    for i, ch in enumerate(persian_digits):
+        s = s.replace(ch, str(i))
+    # توحيد الحروف العربية الشائعة
+    s = re.sub(r"[إأآا]", "ا", s)
+    s = re.sub(r"ى", "ي", s)
+    s = re.sub(r"ة", "ه", s)
+    s = re.sub(r"[\u064B-\u065F\u0670]", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
 def parse_optional_date(val: Optional[str]) -> Optional[date]:
     if not val or not str(val).strip():
         return None
@@ -108,7 +127,7 @@ def parse_optional_date(val: Optional[str]) -> Optional[date]:
 def parse_optional_year(val) -> Optional[int]:
     if val is None:
         return None
-    s = str(val).strip()
+    s = normalize_search_text(str(val)).strip()
     if not s or not s.isdigit():
         return None
     try:
@@ -123,7 +142,7 @@ def parse_optional_float(val) -> Optional[float]:
         if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
             return None
         return float(val)
-    s = str(val).strip()
+    s = normalize_search_text(str(val)).strip()
     if not s or s.lower() in ("nan", "none", "null"):
         return None
     try:
@@ -145,7 +164,7 @@ def parse_optional_int(val) -> Optional[int]:
         if math.isnan(val) or math.isinf(val):
             return None
         return int(val)
-    s = str(val).strip()
+    s = normalize_search_text(str(val)).strip()
     if not s or s.lower() in ("nan", "none", "null"):
         return None
     try:
@@ -363,7 +382,37 @@ class Archive(Base):
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.2")
+def ensure_search_indexes():
+    index_statements = [
+        'CREATE INDEX IF NOT EXISTS idx_cases_serial_desc ON public.tbl_cases ("SerialNo" DESC NULLS LAST, "CaseID" DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_cases_year ON public.tbl_cases ("year")',
+        'CREATE INDEX IF NOT EXISTS idx_cases_varcode ON public.tbl_cases ("VariableCode")',
+        'CREATE INDEX IF NOT EXISTS idx_cases_caseno ON public.tbl_cases ("CaseNumber")',
+        'CREATE INDEX IF NOT EXISTS idx_cases_decno ON public.tbl_cases ("DecisionNumber")',
+        'CREATE INDEX IF NOT EXISTS idx_offenders_caseid ON public.tbl_offenders ("CaseID")',
+        'CREATE INDEX IF NOT EXISTS idx_offenders_name ON public.tbl_offenders ("OffenderName")',
+        'CREATE INDEX IF NOT EXISTS idx_offenders_nid ON public.tbl_offenders ("NationalID")',
+        'CREATE INDEX IF NOT EXISTS idx_locations_caseid ON public.tbl_locations ("CaseID")',
+        'CREATE INDEX IF NOT EXISTS idx_locations_district ON public.tbl_locations ("DistrictName")',
+        'CREATE INDEX IF NOT EXISTS idx_exec_caseid ON public.tbl_executionstatus ("CaseID")',
+        'CREATE INDEX IF NOT EXISTS idx_exec_status ON public.tbl_executionstatus ("ExecutionStatusName")',
+        'CREATE INDEX IF NOT EXISTS idx_exec_verifiable ON public.tbl_executionstatus ("VerifiableState")',
+        'CREATE INDEX IF NOT EXISTS idx_vtypes_caseid ON public.tbl_violationtypes ("CaseID")',
+        'CREATE INDEX IF NOT EXISTS idx_vtypes_name ON public.tbl_violationtypes ("ViolationTypeName")',
+    ]
+    try:
+        with engine.begin() as conn:
+            for stmt in index_statements:
+                try:
+                    conn.execute(text(stmt))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+ensure_search_indexes()
+
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.3")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -403,6 +452,121 @@ def log_audit(db: Session, username: str, action: str, table: str, details: str)
 def get_current_user_payload(credentials: HTTPAuthorizationCredentials = Depends(security)):
     return decode_access_token(credentials.credentials)
 
+def _norm_sql_expr(col_expr: str) -> str:
+    return (
+        f"regexp_replace(translate(lower(coalesce(CAST({col_expr} AS TEXT), '')), "
+        f"'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹إأآاىة', '01234567890123456789اااایه'), "
+        f"'\\s+', ' ', 'g')"
+    )
+
+def build_search_query_parts(
+    q: Optional[str] = "",
+    var_code: Optional[str] = "",
+    case_no: Optional[str] = "",
+    decision_no: Optional[str] = "",
+    national_id: Optional[str] = "",
+    lat: Optional[str] = "",
+    lon: Optional[str] = "",
+    offender: Optional[str] = "",
+    address: Optional[str] = "",
+    v_type: Optional[str] = "",
+    verifiable: Optional[str] = "",
+    status: Optional[str] = "",
+    district: Optional[str] = "",
+    vtype: Optional[str] = "",
+    year: Optional[int] = None,
+):
+    where_clauses = ["1=1"]
+    params = {}
+
+    vtype_val = normalize_search_text(vtype or v_type or "")
+
+    if q and normalize_search_text(q):
+        clean_q = normalize_search_text(q)
+        params["q_like"] = f"%{clean_q}%"
+        where_clauses.append(f"""(
+            {_norm_sql_expr('c."VariableCode"')} LIKE :q_like OR
+            {_norm_sql_expr('c."CaseNumber"')} LIKE :q_like OR
+            {_norm_sql_expr('c."DecisionNumber"')} LIKE :q_like OR
+            {_norm_sql_expr('c."Latitude"')} LIKE :q_like OR
+            {_norm_sql_expr('c."Longitude"')} LIKE :q_like OR
+            {_norm_sql_expr('o."OffenderName"')} LIKE :q_like OR
+            {_norm_sql_expr('o."NationalID"')} LIKE :q_like OR
+            {_norm_sql_expr('l."FullAddress"')} LIKE :q_like OR
+            {_norm_sql_expr('l."StreetName"')} LIKE :q_like OR
+            {_norm_sql_expr('l."DistrictName"')} LIKE :q_like OR
+            {_norm_sql_expr('vt."ViolationTypeName"')} LIKE :q_like
+        )""")
+
+    if var_code and normalize_search_text(var_code):
+        params["var_code"] = f"%{normalize_search_text(var_code)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'c."VariableCode"\')} LIKE :var_code')
+
+    if case_no and normalize_search_text(case_no):
+        params["case_no"] = f"%{normalize_search_text(case_no)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'c."CaseNumber"\')} LIKE :case_no')
+
+    if decision_no and normalize_search_text(decision_no):
+        params["decision_no"] = f"%{normalize_search_text(decision_no)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'c."DecisionNumber"\')} LIKE :decision_no')
+
+    if national_id and normalize_search_text(national_id):
+        params["nid"] = f"%{normalize_search_text(national_id)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'o."NationalID"\')} LIKE :nid')
+
+    if lat and normalize_search_text(lat):
+        params["lat"] = f"%{normalize_search_text(lat)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'c."Latitude"\')} LIKE :lat')
+
+    if lon and normalize_search_text(lon):
+        params["lon"] = f"%{normalize_search_text(lon)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'c."Longitude"\')} LIKE :lon')
+
+    if offender and normalize_search_text(offender):
+        params["offender"] = f"%{normalize_search_text(offender)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'o."OffenderName"\')} LIKE :offender')
+
+    if address and normalize_search_text(address):
+        addr_filter = f"%{normalize_search_text(address)}%"
+        params["address"] = addr_filter
+        where_clauses.append(f"""(
+            {_norm_sql_expr('l."FullAddress"')} LIKE :address OR
+            {_norm_sql_expr('l."StreetName"')} LIKE :address OR
+            {_norm_sql_expr('o."OffenderAddress"')} LIKE :address
+        )""")
+
+    if vtype_val:
+        params["vtype"] = f"%{vtype_val}%"
+        where_clauses.append(f'{_norm_sql_expr(\'vt."ViolationTypeName"\')} LIKE :vtype')
+
+    if verifiable and normalize_search_text(verifiable):
+        params["verifiable"] = f"%{normalize_search_text(verifiable)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'es."VerifiableState"\')} LIKE :verifiable')
+
+    if status and normalize_search_text(status):
+        params["status"] = f"%{normalize_search_text(status)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'es."ExecutionStatusName"\')} LIKE :status')
+
+    if district and normalize_search_text(district):
+        params["district"] = f"%{normalize_search_text(district)}%"
+        where_clauses.append(f'{_norm_sql_expr(\'l."DistrictName"\')} LIKE :district')
+
+    if year is not None:
+        params["year"] = int(year)
+        where_clauses.append('c."year" = :year')
+
+    where_sql = " AND ".join(where_clauses)
+    base_from = """
+        FROM public.tbl_cases c
+        LEFT JOIN public.tbl_offenders o ON c."CaseID" = o."CaseID"
+        LEFT JOIN public.tbl_locations l ON c."CaseID" = l."CaseID"
+        LEFT JOIN public.tbl_executionstatus es ON c."CaseID" = es."CaseID"
+        LEFT JOIN public.tbl_judgements j ON c."CaseID" = j."CaseID"
+        LEFT JOIN public.tbl_reconciliation r ON c."CaseID" = r."CaseID"
+        LEFT JOIN public.tbl_violationtypes vt ON c."CaseID" = vt."CaseID"
+    """
+    return base_from, where_sql, params
+
 def build_filtered_cases_query(
     db: Session,
     q: Optional[str] = "",
@@ -421,69 +585,35 @@ def build_filtered_cases_query(
     vtype: Optional[str] = "",
     year: Optional[int] = None,
 ):
-    query = db.query(Case, Offender, Location, ExecutionStatus, Judgement, Reconciliation, ViolationType)\
-              .outerjoin(Offender, Case.CaseID == Offender.CaseID)\
-              .outerjoin(Location, Case.CaseID == Location.CaseID)\
-              .outerjoin(ExecutionStatus, Case.CaseID == ExecutionStatus.CaseID)\
-              .outerjoin(Judgement, Case.CaseID == Judgement.CaseID)\
-              .outerjoin(Reconciliation, Case.CaseID == Reconciliation.CaseID)\
-              .outerjoin(ViolationType, Case.CaseID == ViolationType.CaseID)
-
-    if var_code and var_code.strip():
-        query = query.filter(Case.VariableCode.ilike(f"%{var_code.strip()}%"))
-    if case_no and case_no.strip():
-        query = query.filter(Case.CaseNumber.ilike(f"%{case_no.strip()}%"))
-    if decision_no and decision_no.strip():
-        query = query.filter(Case.DecisionNumber.ilike(f"%{decision_no.strip()}%"))
-    if national_id and national_id.strip():
-        query = query.filter(Offender.NationalID.ilike(f"%{national_id.strip()}%"))
-    if lat and lat.strip():
-        query = query.filter(Case.Latitude.ilike(f"%{lat.strip()}%"))
-    if lon and lon.strip():
-        query = query.filter(Case.Longitude.ilike(f"%{lon.strip()}%"))
-
-    if offender and offender.strip():
-        query = query.filter(Offender.OffenderName.ilike(f"%{offender.strip()}%"))
-    if address and address.strip():
-        addr_filter = f"%{address.strip()}%"
-        query = query.filter(or_(
-            Location.FullAddress.ilike(addr_filter),
-            Location.StreetName.ilike(addr_filter),
-            Offender.OffenderAddress.ilike(addr_filter)
-        ))
-
-    effective_vtype = (v_type or vtype or "").strip()
-    if effective_vtype:
-        query = query.filter(ViolationType.ViolationTypeName.ilike(f"%{effective_vtype}%"))
-
-    if q and q.strip():
-        clean_q = q.strip()
-        search_filter = f"%{clean_q}%"
-
-        filters = [
-            Case.VariableCode.ilike(search_filter),
-            Case.CaseNumber.ilike(search_filter),
-            Case.DecisionNumber.ilike(search_filter),
-            Case.Latitude.ilike(search_filter),
-            Case.Longitude.ilike(search_filter),
-            Offender.OffenderName.ilike(search_filter),
-            Offender.NationalID.ilike(search_filter),
-            Location.FullAddress.ilike(search_filter),
-            Location.DistrictName.ilike(search_filter),
-            ViolationType.ViolationTypeName.ilike(search_filter)
-        ]
-        query = query.filter(or_(*filters))
-
-    if verifiable and verifiable.strip():
-        query = query.filter(ExecutionStatus.VerifiableState == verifiable.strip())
-    if status and status.strip():
-        query = query.filter(ExecutionStatus.ExecutionStatusName == status.strip())
-    if district and district.strip():
-        query = query.filter(Location.DistrictName.ilike(f"%{district.strip()}%"))
-    if year is not None:
-        query = query.filter(Case.year == year)
-
-    return query.order_by(Case.SerialNo.desc())
+    base_from, where_sql, params = build_search_query_parts(
+        q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
+        national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
+        v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=year
+    )
+    sql = text(f"""
+        SELECT
+            c."CaseID", c."SerialNo", c."VariableCode", c."VariableDate",
+            c."CaseNumber", c."CaseDate", c."DecisionNumber", c."DecisionDate",
+            c."year", c."StopNumber", c."AdminNumber", c."AreaSize", c."Notes",
+            c."Latitude", c."Longitude",
+            o."OffenderName", o."NationalID", o."OffenderAddress", o."Phone", o."Notes" AS "OffenderNotes",
+            l."StreetName", l."DistrictName", l."FullAddress", l."Landmark",
+            es."ExecutionStatusName", es."VerifiableState", es."InabilityReportNumber",
+            es."InabilityReportDate", es."procedure", es."ExecutionDate",
+            es."Execution level" AS "ExecutionLevel", es."IsClosed", es."Notes" AS "ExecNotes",
+            j."HasAppeal", j."CourtDecision", j."CourtDecisionDate",
+            j."Deputy Governor Decision" AS "DeputyGovernorDecision",
+            j."Date Deputy Governor's Decision" AS "DateDeputyGovernorDecision",
+            j."FinalJudgement", j."FinalJudgementDate", j."The fine" AS "TheFine",
+            j."NonExecutionNumber", j."Department issue date" AS "DepartmentIssueDate",
+            j."FelonyNumber", j."Notes" AS "JudgementNotes",
+            r."ReconciliationNumber", r."ReconciliationDate", r."FineAmount", r."Notes" AS "ReconNotes",
+            vt."ViolationTypeName", vt."ViolationDescription"
+        {base_from}
+        WHERE {where_sql}
+        ORDER BY c."SerialNo" DESC NULLS LAST, c."CaseID" DESC
+    """)
+    return db.execute(sql, params).mappings()
 
 class LoginPayload(BaseModel):
     username: str
@@ -639,8 +769,8 @@ def get_stats(user_data: dict = Depends(get_current_user_payload), db: Session =
     total_cases = db.query(func.count(Case.CaseID)).scalar() or 0
     variable_coded_count = db.query(func.count(Case.CaseID)).filter(Case.VariableCode.isnot(None), Case.VariableCode != "", Case.VariableCode != "-").scalar() or 0
     status_counts = db.query(ExecutionStatus.ExecutionStatusName, func.count(ExecutionStatus.CaseID)).group_by(ExecutionStatus.ExecutionStatusName).all()
-    districts = [d[0] for d in db.query(Location.DistrictName).distinct().all() if d[0]]
-    violation_types = [v[0] for v in db.query(ViolationType.ViolationTypeName).distinct().all() if v[0]]
+    districts = [d[0] for d in db.query(Location.DistrictName).distinct().all() if d[0] and str(d[0]).strip()]
+    violation_types = [v[0] for v in db.query(ViolationType.ViolationTypeName).distinct().all() if v[0] and str(v[0]).strip()]
     return {
         "status": "success", 
         "total_cases": total_cases, 
@@ -719,96 +849,18 @@ def search_cases(
     status: Optional[str] = "",
     district: Optional[str] = "",
     vtype: Optional[str] = "",
-    year: Optional[int] = None,
+    year: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
     user_data: dict = Depends(get_current_user_payload),
     db: Session = Depends(get_db)
 ):
-    where_clauses = ["1=1"]
-    params = {}
-
-    vtype_val = (vtype or v_type or "").strip()
-
-    if q and q.strip():
-        clean_q = q.strip()
-        params["q_like"] = f"%{clean_q}%"
-        where_clauses.append("""(
-            CAST(c."VariableCode" AS TEXT) ILIKE :q_like OR
-            CAST(c."CaseNumber" AS TEXT) ILIKE :q_like OR
-            CAST(c."DecisionNumber" AS TEXT) ILIKE :q_like OR
-            CAST(c."Latitude" AS TEXT) ILIKE :q_like OR
-            CAST(c."Longitude" AS TEXT) ILIKE :q_like OR
-            CAST(o."OffenderName" AS TEXT) ILIKE :q_like OR
-            CAST(o."NationalID" AS TEXT) ILIKE :q_like OR
-            CAST(l."FullAddress" AS TEXT) ILIKE :q_like OR
-            CAST(l."DistrictName" AS TEXT) ILIKE :q_like OR
-            CAST(vt."ViolationTypeName" AS TEXT) ILIKE :q_like
-        )""")
-
-    if var_code and var_code.strip():
-        params["var_code"] = f"%{var_code.strip()}%"
-        where_clauses.append('CAST(c."VariableCode" AS TEXT) ILIKE :var_code')
-
-    if case_no and case_no.strip():
-        params["case_no"] = f"%{case_no.strip()}%"
-        where_clauses.append('CAST(c."CaseNumber" AS TEXT) ILIKE :case_no')
-
-    if decision_no and decision_no.strip():
-        params["decision_no"] = f"%{decision_no.strip()}%"
-        where_clauses.append('CAST(c."DecisionNumber" AS TEXT) ILIKE :decision_no')
-
-    if national_id and national_id.strip():
-        params["nid"] = f"%{national_id.strip()}%"
-        where_clauses.append('CAST(o."NationalID" AS TEXT) ILIKE :nid')
-
-    if lat and lat.strip():
-        params["lat"] = f"%{lat.strip()}%"
-        where_clauses.append('CAST(c."Latitude" AS TEXT) ILIKE :lat')
-
-    if lon and lon.strip():
-        params["lon"] = f"%{lon.strip()}%"
-        where_clauses.append('CAST(c."Longitude" AS TEXT) ILIKE :lon')
-
-    if offender and offender.strip():
-        params["offender"] = f"%{offender.strip()}%"
-        where_clauses.append('CAST(o."OffenderName" AS TEXT) ILIKE :offender')
-
-    if address and address.strip():
-        params["address"] = f"%{address.strip()}%"
-        where_clauses.append('CAST(l."FullAddress" AS TEXT) ILIKE :address')
-
-    if vtype_val:
-        params["vtype"] = f"%{vtype_val}%"
-        where_clauses.append('CAST(vt."ViolationTypeName" AS TEXT) ILIKE :vtype')
-
-    if verifiable and verifiable.strip():
-        params["verifiable"] = f"%{verifiable.strip()}%"
-        where_clauses.append('CAST(es."VerifiableState" AS TEXT) ILIKE :verifiable')
-
-    if status and status.strip():
-        params["status"] = status.strip()
-        where_clauses.append('es."ExecutionStatusName" = :status')
-
-    if district and district.strip():
-        params["district"] = f"%{district.strip()}%"
-        where_clauses.append('CAST(l."DistrictName" AS TEXT) ILIKE :district')
-
-    if year is not None:
-        params["year"] = year
-        where_clauses.append('c."year" = :year')
-
-    where_sql = " AND ".join(where_clauses)
-
-    base_from = """
-        FROM public.tbl_cases c
-        LEFT JOIN public.tbl_offenders o ON c."CaseID" = o."CaseID"
-        LEFT JOIN public.tbl_locations l ON c."CaseID" = l."CaseID"
-        LEFT JOIN public.tbl_executionstatus es ON c."CaseID" = es."CaseID"
-        LEFT JOIN public.tbl_judgements j ON c."CaseID" = j."CaseID"
-        LEFT JOIN public.tbl_reconciliation r ON c."CaseID" = r."CaseID"
-        LEFT JOIN public.tbl_violationtypes vt ON c."CaseID" = vt."CaseID"
-    """
+    parsed_year = parse_optional_year(year)
+    base_from, where_sql, params = build_search_query_parts(
+        q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
+        national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
+        v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
+    )
 
     count_sql = text(f"SELECT COUNT(*) {base_from} WHERE {where_sql}")
     total_count = db.execute(count_sql, params).scalar() or 0
@@ -1341,12 +1393,11 @@ def export_excel(
     db: Session = Depends(get_db)
 ):
     parsed_year = parse_optional_year(year)
-    query = build_filtered_cases_query(
+    results = build_filtered_cases_query(
         db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(1000).all()
 
     headers = [
         "م", "معرف السجل", "مسلسل", "كود المتغير", "تاريخ المتغير",
@@ -1393,43 +1444,45 @@ def export_excel(
     col_widths[23] = 32
     col_widths[31] = 30
 
-    for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-        nat_id_str = format_clean_id(r_off.NationalID) if r_off else ""
-        phone_str = format_clean_id(r_off.Phone) if r_off else ""
+    for idx, row in enumerate(results, 1):
+        nat_id_str = format_clean_id(row.get("NationalID"))
+        phone_str = format_clean_id(row.get("Phone"))
+        inab_dt = row.get("InabilityReportDate")
+        inab_str = inab_dt.isoformat() if hasattr(inab_dt, "isoformat") else (str(inab_dt) if inab_dt else "")
         current_fill = even_fill if idx % 2 == 0 else odd_fill
 
         row_values = [
             idx,
-            r_case.CaseID if r_case else "",
-            r_case.SerialNo if r_case else "",
-            r_case.VariableCode if r_case else "",
-            r_case.VariableDate if r_case else "",
-            r_case.CaseNumber if r_case else "",
-            r_case.CaseDate if r_case else "",
-            r_case.year if r_case else "",
-            r_case.StopNumber if r_case else "",
-            r_case.AdminNumber if r_case else "",
-            r_case.DecisionNumber if r_case else "",
-            r_case.DecisionDate if r_case else "",
-            r_case.AreaSize if r_case else "",
-            r_case.Notes if r_case else "",
-            r_case.Latitude if r_case else "",
-            r_case.Longitude if r_case else "",
-            r_off.OffenderName if r_off else "",
+            row.get("CaseID") or "",
+            row.get("SerialNo") or "",
+            row.get("VariableCode") or "",
+            row.get("VariableDate") or "",
+            row.get("CaseNumber") or "",
+            row.get("CaseDate") or "",
+            row.get("year") or "",
+            row.get("StopNumber") or "",
+            row.get("AdminNumber") or "",
+            row.get("DecisionNumber") or "",
+            row.get("DecisionDate") or "",
+            row.get("AreaSize") or "",
+            row.get("Notes") or "",
+            row.get("Latitude") or "",
+            row.get("Longitude") or "",
+            row.get("OffenderName") or "",
             nat_id_str,
-            r_off.OffenderAddress if r_off else "",
+            row.get("OffenderAddress") or "",
             phone_str,
-            r_loc.StreetName if r_loc else "",
-            r_loc.DistrictName if r_loc else "",
-            r_loc.FullAddress if r_loc else "",
-            r_exec.ExecutionStatusName if r_exec else "",
-            r_exec.VerifiableState if r_exec and r_exec.VerifiableState else "",
-            r_exec.InabilityReportNumber if r_exec and r_exec.InabilityReportNumber else "",
-            r_exec.InabilityReportDate.isoformat() if r_exec and r_exec.InabilityReportDate else "",
-            r_exec.procedure if r_exec else "",
-            r_exec.ExecutionDate if r_exec and r_exec.ExecutionDate else "",
-            r_vtype.ViolationTypeName if r_vtype else "",
-            r_vtype.ViolationDescription if r_vtype else ""
+            row.get("StreetName") or "",
+            row.get("DistrictName") or "",
+            row.get("FullAddress") or "",
+            row.get("ExecutionStatusName") or "",
+            row.get("VerifiableState") or "",
+            row.get("InabilityReportNumber") or "",
+            inab_str,
+            row.get("procedure") or "",
+            row.get("ExecutionDate") or "",
+            row.get("ViolationTypeName") or "",
+            row.get("ViolationDescription") or ""
         ]
 
         row_cells = []
@@ -1484,12 +1537,11 @@ def export_pdf(
     db: Session = Depends(get_db)
 ):
     parsed_year = parse_optional_year(year)
-    query = build_filtered_cases_query(
+    results = build_filtered_cases_query(
         db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(1000).all()
 
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20)
@@ -1510,19 +1562,19 @@ def export_pdf(
 
     table_data = [headers]
 
-    for idx, (r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype) in enumerate(results, 1):
-        address_text = (r_loc.FullAddress if r_loc and r_loc.FullAddress else (r_off.OffenderAddress if r_off else '-'))
-        row = [
-            Paragraph(ar_text(r_exec.ExecutionStatusName if r_exec else 'تنفيذ جزئي'), cell_style),
-            Paragraph(ar_text(str(r_case.year) if r_case and r_case.year else '-'), cell_style),
-            Paragraph(ar_text(r_case.DecisionNumber or '-'), cell_style),
+    for idx, row in enumerate(results, 1):
+        address_text = (row.get("FullAddress") or row.get("OffenderAddress") or '-')
+        row_cells = [
+            Paragraph(ar_text(row.get("ExecutionStatusName") or 'تنفيذ جزئي'), cell_style),
+            Paragraph(ar_text(str(row.get("year")) if row.get("year") else '-'), cell_style),
+            Paragraph(ar_text(row.get("DecisionNumber") or '-'), cell_style),
             Paragraph(ar_text(address_text), cell_style),
-            Paragraph(ar_text(r_off.OffenderName if r_off else 'غير مسجل'), cell_style),
-            Paragraph(ar_text(r_case.CaseNumber or '-'), cell_style),
-            Paragraph(ar_text(r_case.VariableCode or '-'), cell_style),
+            Paragraph(ar_text(row.get("OffenderName") or 'غير مسجل'), cell_style),
+            Paragraph(ar_text(row.get("CaseNumber") or '-'), cell_style),
+            Paragraph(ar_text(row.get("VariableCode") or '-'), cell_style),
             Paragraph(ar_text(str(idx)), cell_style)
         ]
-        table_data.append(row)
+        table_data.append(row_cells)
 
     t = Table(table_data, colWidths=[92, 48, 82, 232, 152, 85, 85, 32], repeatRows=1)
     t.setStyle(TableStyle([
@@ -1569,20 +1621,19 @@ def export_kml(
     db: Session = Depends(get_db)
 ):
     parsed_year = parse_optional_year(year)
-    query = build_filtered_cases_query(
+    results = build_filtered_cases_query(
         db=db, q=q, var_code=var_code, case_no=case_no, decision_no=decision_no,
         national_id=national_id, lat=lat, lon=lon, offender=offender, address=address,
         v_type=v_type, verifiable=verifiable, status=status, district=district, vtype=vtype, year=parsed_year
     )
-    results = query.yield_per(1000).all()
     kml_items = []
-    for r_case, r_off, r_loc, r_exec, r_judg, r_recon, r_vtype in results:
-        if r_case and r_case.Latitude and r_case.Longitude:
+    for row in results:
+        if row.get("Latitude") and row.get("Longitude"):
             try:
-                lat_val, lon_val = float(r_case.Latitude), float(r_case.Longitude)
+                lat_val, lon_val = float(row.get("Latitude")), float(row.get("Longitude"))
                 if math.isnan(lat_val) or math.isnan(lon_val):
                     continue
-                name = f"مخالفة: {r_off.OffenderName if r_off and r_off.OffenderName else 'غير مسجل'} - محضر: {r_case.CaseNumber or '-'}"
+                name = f"مخالفة: {row.get('OffenderName') or 'غير مسجل'} - محضر: {row.get('CaseNumber') or '-'}"
                 kml_items.append(f"""<Placemark><name><![CDATA[{name}]]></name><Point><coordinates>{lon_val},{lat_val},0</coordinates></Point></Placemark>""")
             except Exception:
                 continue
@@ -1697,7 +1748,7 @@ def serve_dashboard():
                 <h2 class="text-xl font-black text-white">البوابة السيادية المؤمنة</h2>
                 <p class="text-xs text-slate-400">أدخل بيانات الاعتماد الرسمية للمتابعة</p>
             </div>
-            <form @submit.prevent="login()" class="space-y-4">
+            <form @submit.prevent="login()" autocomplete="off" class="space-y-4">
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">اسم المستخدم</label>
                     <input type="text" x-model="loginForm.username" required autocomplete="off" placeholder="أدخل اسم المستخدم" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-blue-500 transition">
@@ -1807,7 +1858,7 @@ def serve_dashboard():
                 <!-- شريط انتقال سريع للإحداثيات -->
                 <div class="flex items-center gap-2 mb-2.5 flex-wrap bg-slate-950/75 p-2 rounded-xl border border-slate-800/80">
                     <span class="text-[11px] text-slate-400 font-bold px-1"><i class="fa-solid fa-compass text-sky-400"></i> انتقال سريع:</span>
-                    <input type="text" x-model="jumpCoordsInput" @keydown.enter.prevent="jumpToCoordinates()" placeholder="مثال: 31.489788, 30.466545" class="flex-1 min-w-[200px] bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-lg px-3 py-1 text-xs text-white font-mono outline-none">
+                    <input type="text" autocomplete="off" x-model="jumpCoordsInput" @keydown.enter.prevent="jumpToCoordinates()" placeholder="مثال: 31.489788, 30.466545" class="flex-1 min-w-[200px] bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-lg px-3 py-1 text-xs text-white font-mono outline-none">
                     <button type="button" @click="jumpToCoordinates()" class="bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white px-3 py-1 rounded-lg text-xs font-bold border border-sky-500/30 transition cursor-pointer">اذهب للموقع</button>
                 </div>
 
@@ -1835,26 +1886,26 @@ def serve_dashboard():
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
-                    <input type="text" x-model="searchVarCode" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" autocomplete="off" name="filter_var_code" x-model="searchVarCode" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-blue-400 mb-1 font-bold">بحث دقيق: رقم المحضر</label>
-                    <input type="text" x-model="searchCaseNo" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" autocomplete="off" name="filter_case_no" x-model="searchCaseNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-purple-400 mb-1 font-bold">بحث دقيق: قرار المحافظ</label>
-                    <input type="text" x-model="searchDecisionNo" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" autocomplete="off" name="filter_decision_no" x-model="searchDecisionNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
                 <div>
                     <label class="block text-[11px] text-indigo-400 mb-1 font-bold">بحث دقيق: الرقم القومي للمخالف</label>
-                    <input type="text" x-model="searchNationalID" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" autocomplete="off" name="filter_national_id" x-model="searchNationalID" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[11px] text-emerald-400 mb-1 font-bold">حالة المتغير</label>
-                    <select x-model="verifiableFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200">
+                    <select x-model="verifiableFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200 cursor-pointer">
                         <option value="">جميع حالات المتغير</option>
                         <option value="تم الرفع">تم الرفع</option>
                         <option value="لم يتم الرفع">لم يتم الرفع</option>
@@ -1863,7 +1914,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-cyan-400 mb-1 font-bold">حالة التنفيذ</label>
-                    <select x-model="statusFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="statusFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع حالات التنفيذ</option>
                         <option value="تنفيذ جزئي">تنفيذ جزئي</option>
                         <option value="تنفيذ كلي">تنفيذ كلي</option>
@@ -1878,7 +1929,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-orange-400 mb-1 font-bold">نوع المخالفة</label>
-                    <select x-model="vtypeFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="vtypeFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع أنواع المخالفات</option>
                         <template x-for="vt in defaultViolationTypes" :key="vt">
                             <option :value="vt" x-text="vt"></option>
@@ -1887,7 +1938,7 @@ def serve_dashboard():
                 </div>
                 <div>
                     <label class="block text-[11px] text-teal-400 mb-1 font-bold">المناطق والأحياء</label>
-                    <select x-model="districtFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200">
+                    <select x-model="districtFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع المناطق والأحياء</option>
                         <template x-for="d in defaultDistricts" :key="d">
                             <option :value="d" x-text="d"></option>
@@ -1897,19 +1948,19 @@ def serve_dashboard():
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input type="text" x-model="searchOffender" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" x-model="searchAddress" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" x-model="searchLat" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
-                <input type="text" x-model="searchLon" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" autocomplete="off" name="filter_offender" x-model="searchOffender" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" autocomplete="off" name="filter_address" x-model="searchAddress" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" autocomplete="off" name="filter_lat" x-model="searchLat" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" autocomplete="off" name="filter_lon" x-model="searchLon" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
             </div>
 
             <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-800/80">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input type="text" x-model="searchQuery" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
+                    <input type="text" autocomplete="off" name="filter_global_q" x-model="searchQuery" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="year_filter" autocomplete="off" x-model="yearFilter" @input.debounce.350ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="filter_year_num" autocomplete="new-password" data-lpignore="true" x-model="yearFilter" @input="yearFilter = String(yearFilter || '').replace(/[^0-9٠-٩۰-۹]/g, '');" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
                     <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-700 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
@@ -2430,6 +2481,7 @@ def serve_dashboard():
                 tableData: [], stats: {}, currentPage: 1, totalPages: 1, totalRecords: 0,
                 searchQuery: '', searchVarCode: '', searchCaseNo: '', searchDecisionNo: '', searchNationalID: '', searchLat: '', searchLon: '', searchOffender: '', searchAddress: '',
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
+                searchAbortController: null,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
                 isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true, mapCursorCoords: 'Lat: -- | Lon: --',
                 jumpCoordsInput: '', measureMode: false, measurePoints: [], measureLayer: null, measureDistanceText: '',
@@ -2455,6 +2507,15 @@ def serve_dashboard():
                     ReconciliationNumber: '', ReconciliationDate: '', FineAmount: null, ReconNotes: '',
                     ViolationTypeName: '', ViolationDescription: ''
                 },
+                normalizeDigitsClient(str) {
+                    const ar = "٠١٢٣٤٥٦٧٨٩";
+                    const fa = "۰۱۲۳۴۵۶۷۸۹";
+                    let out = String(str || '');
+                    for (let i = 0; i < 10; i++) {
+                        out = out.split(ar[i]).join(String(i)).split(fa[i]).join(String(i));
+                    }
+                    return out.trim();
+                },
                 buildFilterQueryString() {
                     let params = new URLSearchParams();
                     if (this.searchQuery && this.searchQuery.trim()) params.append('q', this.searchQuery.trim());
@@ -2470,7 +2531,7 @@ def serve_dashboard():
                     if (this.statusFilter && this.statusFilter.trim()) params.append('status', this.statusFilter.trim());
                     if (this.districtFilter && this.districtFilter.trim()) params.append('district', this.districtFilter.trim());
                     if (this.vtypeFilter && this.vtypeFilter.trim()) params.append('vtype', this.vtypeFilter.trim());
-                    let cleanYear = String(this.yearFilter || '').trim();
+                    let cleanYear = this.normalizeDigitsClient(this.yearFilter);
                     if (cleanYear && /^\d+$/.test(cleanYear)) {
                         params.append('year', cleanYear);
                     }
@@ -2489,6 +2550,7 @@ def serve_dashboard():
                             this.authToken = data.access_token;
                             this.currentUser = data.username;
                             this.currentRole = data.role;
+                            this.yearFilter = '';
                             this.shouldAutoFitMap = true;
                             this.$nextTick(() => {
                                 this.waitForLeafletAndInit(() => {
@@ -2513,6 +2575,9 @@ def serve_dashboard():
                     }
                 },
                 logout() {
+                    if (this.searchAbortController) {
+                        try { this.searchAbortController.abort(); } catch (_) {}
+                    }
                     this.isLoggedIn = false;
                     this.currentUser = '';
                     this.currentRole = '';
@@ -2589,23 +2654,37 @@ def serve_dashboard():
                     });
                 },
                 async loadData(page = 1) {
+                    if (!this.authToken) return;
+                    if (this.searchAbortController) {
+                        try { this.searchAbortController.abort(); } catch (_) {}
+                    }
+                    const controller = new AbortController();
+                    this.searchAbortController = controller;
+
                     this.loading = true;
                     this.currentPage = page;
                     try {
                         let qs = this.buildFilterQueryString();
                         let joiner = qs ? '&' : '';
                         let res = await fetch(`/api/cases/search?${qs}${joiner}page=${page}&limit=50`, {
-                            headers: { 'Authorization': 'Bearer ' + this.authToken }
+                            headers: { 'Authorization': 'Bearer ' + this.authToken },
+                            signal: controller.signal
                         });
                         let data = await res.json();
+                        if (controller.signal.aborted) return;
                         if (res.ok && data.status === 'success') {
                             this.tableData = data.data || [];
                             this.totalRecords = data.total || 0;
                             this.totalPages = data.total_pages || 1;
                             this.updateMapPins(this.tableData);
                         }
-                    } catch(e) {}
-                    finally { this.loading = false; }
+                    } catch(e) {
+                        if (e && e.name === 'AbortError') return;
+                    } finally {
+                        if (!controller.signal.aborted) {
+                            this.loading = false;
+                        }
+                    }
                 },
                 getPinThemeByStatus(statusName, isClosed, verifiable) {
                     const st = String(statusName || '').trim();
@@ -2777,7 +2856,7 @@ def serve_dashboard():
                 },
                 jumpToCoordinates() {
                     if (!this.map || !this.jumpCoordsInput) return;
-                    const parts = this.jumpCoordsInput.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+                    const parts = this.normalizeDigitsClient(this.jumpCoordsInput).split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
                     if (parts.length < 2) {
                         alert("أدخل خط العرض وخط الطول مثل: 31.489788, 30.466545");
                         return;
