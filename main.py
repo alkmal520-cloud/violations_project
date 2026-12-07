@@ -363,7 +363,7 @@ class Archive(Base):
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.1")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.2")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -1624,13 +1624,20 @@ def serve_dashboard():
                 radial-gradient(at 88% 12%, rgba(16, 185, 129, 0.08) 0px, transparent 45%);
         }
         #map {
-            height: 430px;
+            height: 440px;
             width: 100%;
             border-radius: 1rem;
             z-index: 10;
-            box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
+            box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.14);
         }
-        .clean-pin-marker { background: transparent !important; border: none !important; }
+        .leaflet-container {
+            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif !important;
+            background: #060b16 !important;
+        }
+        .clean-pin-marker {
+            background: transparent !important;
+            border: none !important;
+        }
         .clean-pin-box {
             position: relative;
             width: 30px;
@@ -1638,17 +1645,18 @@ def serve_dashboard():
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
-            filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.48));
+            transition: transform 0.16s ease, filter 0.16s ease;
+            filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.55));
+            transform-origin: 14px 36px;
         }
         .clean-pin-box:hover,
         .clean-pin-box.is-active {
-            transform: scale(1.22) translateY(-3px);
-            filter: drop-shadow(0 7px 12px rgba(2, 6, 23, 0.65));
+            transform: scale(1.2) translateY(-2px);
+            filter: drop-shadow(0 8px 14px rgba(14, 165, 233, 0.55));
         }
         .sovereign-cluster {
-            background: linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.92));
-            border: 2px solid rgba(56, 189, 248, 0.75);
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.94));
+            border: 2px solid rgba(56, 189, 248, 0.85);
             color: #f8fafc;
             border-radius: 9999px;
             display: flex;
@@ -1656,20 +1664,24 @@ def serve_dashboard():
             justify-content: center;
             font-weight: 800;
             font-size: 12px;
-            box-shadow: 0 6px 16px rgba(2, 6, 23, 0.55), 0 0 0 3px rgba(56, 189, 248, 0.18);
+            box-shadow: 0 6px 16px rgba(2, 6, 23, 0.6), 0 0 0 3px rgba(56, 189, 248, 0.2);
+            transition: transform 0.16s ease;
+        }
+        .sovereign-cluster:hover {
+            transform: scale(1.08);
         }
         .leaflet-popup-content-wrapper {
-            background: rgba(15, 23, 42, 0.97);
-            backdrop-filter: blur(10px);
+            background: rgba(15, 23, 42, 0.98);
+            backdrop-filter: blur(12px);
             color: #f8fafc;
-            border: 1px solid rgba(148, 163, 184, 0.24);
+            border: 1px solid rgba(148, 163, 184, 0.25);
             border-radius: 14px;
             font-family: 'Cairo', sans-serif;
             direction: rtl;
             text-align: right;
-            box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55);
+            box-shadow: 0 18px 36px rgba(0, 0, 0, 0.65);
         }
-        .leaflet-popup-tip { background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(148, 163, 184, 0.24); }
+        .leaflet-popup-tip { background: rgba(15, 23, 42, 0.98); border: 1px solid rgba(148, 163, 184, 0.25); }
         .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }
         .leaflet-container a.leaflet-popup-close-button:hover { color: #ffffff; }
         [x-cloak] { display: none !important; }
@@ -1772,21 +1784,31 @@ def serve_dashboard():
                     </div>
                     <button x-show="statusFilter" @click="statusFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="text-[11px] bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2.5 py-1 rounded-lg border border-rose-500/30 transition cursor-pointer">إلغاء الفلتر</button>
                 </div>
-                <div class="relative w-full h-[335px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
+                <div class="relative w-full h-[355px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
 
             <div class="bg-slate-900/90 backdrop-blur-sm p-5 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-8 flex flex-col justify-between">
-                <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
+                <div class="flex justify-between items-center mb-2.5 flex-wrap gap-2">
                     <div class="flex items-center gap-2.5 flex-wrap">
                         <h3 class="text-sm font-extrabold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> الخريطة الجغرافية التفاعلية</h3>
                         <span class="bg-slate-950/90 border border-slate-700/80 text-emerald-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="'دبابيس نشطة: ' + activeMapPinsCount"></span>
+                        <span x-show="measureDistanceText" class="bg-sky-950/90 border border-sky-500/40 text-sky-300 px-2.5 py-0.5 rounded-full text-[11px] font-mono" x-text="measureDistanceText"></span>
                     </div>
                     <div class="flex gap-1.5 items-center flex-wrap">
+                        <button @click="toggleMeasureMode()" :class="measureMode ? 'bg-sky-600 text-white shadow' : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80'" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer" title="قياس مسافة بين نقطتين على الخريطة"><i class="fa-solid fa-ruler"></i> قياس</button>
+                        <button x-show="measurePoints.length > 0" @click="clearMeasurement()" class="bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer border border-rose-500/30" title="مسح القياس"><i class="fa-solid fa-xmark"></i></button>
                         <button @click="fitAllVisiblePins()" class="bg-slate-800/90 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700/80" title="توسيط الدبابيس الظاهرة">توسيط 🎯</button>
                         <button @click="switchMapLayer('satellite')" :class="{'bg-emerald-600 text-white shadow': currentLayer==='satellite', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='satellite'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">أقمار صناعية 🛰️</button>
                         <button @click="switchMapLayer('hybrid')" :class="{'bg-teal-600 text-white shadow': currentLayer==='hybrid', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='hybrid'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">هجين 🏷️</button>
                         <button @click="switchMapLayer('streets')" :class="{'bg-blue-600 text-white shadow': currentLayer==='streets', 'bg-slate-800/90 text-slate-300 border border-slate-700/80': currentLayer!=='streets'}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer">شوارع 🗺️</button>
                     </div>
+                </div>
+
+                <!-- شريط انتقال سريع للإحداثيات -->
+                <div class="flex items-center gap-2 mb-2.5 flex-wrap bg-slate-950/75 p-2 rounded-xl border border-slate-800/80">
+                    <span class="text-[11px] text-slate-400 font-bold px-1"><i class="fa-solid fa-compass text-sky-400"></i> انتقال سريع:</span>
+                    <input type="text" x-model="jumpCoordsInput" @keydown.enter.prevent="jumpToCoordinates()" placeholder="مثال: 31.489788, 30.466545" class="flex-1 min-w-[200px] bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-lg px-3 py-1 text-xs text-white font-mono outline-none">
+                    <button type="button" @click="jumpToCoordinates()" class="bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white px-3 py-1 rounded-lg text-xs font-bold border border-sky-500/30 transition cursor-pointer">اذهب للموقع</button>
                 </div>
 
                 <div id="map" class="relative bg-slate-950 border border-slate-800 flex items-center justify-center">
@@ -2112,7 +2134,6 @@ def serve_dashboard():
                             </select>
                         </div>
                     </div>
-
                     <div>
                         <label class="block text-xs text-slate-400 mb-1">ملاحظات التنفيذ (Notes)</label>
                         <textarea x-model="form.ExecNotes" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500"></textarea>
@@ -2411,7 +2432,8 @@ def serve_dashboard():
                 verifiableFilter: '', statusFilter: '', districtFilter: '', vtypeFilter: '', yearFilter: '', loading: false, isExporting: false,
                 showModal: false, showAuditModal: false, showUsersModal: false, showBackupModal: false, isEditMode: false, currentCaseId: null, selectedCaseId: null, activeTab: 'cases',
                 isSaving: false, activeMapPinsCount: 0, shouldAutoFitMap: true, mapCursorCoords: 'Lat: -- | Lon: --',
-                map: null, markersLayer: null, markersByCaseId: {}, chartInstance: null,
+                jumpCoordsInput: '', measureMode: false, measurePoints: [], measureLayer: null, measureDistanceText: '',
+                map: null, markersLayer: null, markersByCaseId: {}, rowsByCaseId: {}, chartInstance: null,
                 currentLayer: 'satellite', satelliteLayer: null, labelsLayer: null, streetsLayer: null, mapOfflineNotice: false,
                 archiveList: [], archiveIndex: 0,
                 auditSummary: {}, auditLogs: [],
@@ -2496,6 +2518,7 @@ def serve_dashboard():
                     this.currentRole = '';
                     this.authToken = '';
                     this.selectedCaseId = null;
+                    this.clearMeasurement();
                     this.loginForm = { username: '', password: '' };
                 },
                 async loadStats() {
@@ -2637,12 +2660,14 @@ def serve_dashboard():
                                 spiderfyOnMaxZoom: true,
                                 showCoverageOnHover: false,
                                 zoomToBoundsOnClick: true,
+                                animate: false,
                                 iconCreateFunction: (cluster) => {
                                     const n = cluster.getChildCount();
                                     return L.divIcon({
                                         html: `<div class="sovereign-cluster w-9 h-9 font-mono">${n}</div>`,
                                         className: 'clean-pin-marker',
-                                        iconSize: [36, 36]
+                                        iconSize: [36, 36],
+                                        iconAnchor: [18, 18]
                                     });
                                 }
                             }).addTo(this.map);
@@ -2652,31 +2677,46 @@ def serve_dashboard():
                     }
                     return this.markersLayer;
                 },
+                copyCoordsText(textVal) {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(textVal).catch(() => {});
+                    }
+                },
                 updateMapPins(rows) {
                     if (!this.map || typeof L === 'undefined') return;
                     const container = this.ensureMarkersContainer();
                     if (!container) return;
                     container.clearLayers();
                     this.markersByCaseId = {};
+                    this.rowsByCaseId = {};
                     let count = 0;
                     const bounds = [];
 
                     (rows || []).forEach((r, idx) => {
+                        this.rowsByCaseId[r.CaseID] = r;
                         const lat = parseFloat(r.Latitude);
                         const lon = parseFloat(r.Longitude);
                         if (!Number.isNaN(lat) && !Number.isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
                             const isSel = (this.selectedCaseId === r.CaseID);
                             const theme = this.getPinThemeByStatus(r.ExecutionStatusName, r.IsClosed, r.VerifiableState);
                             const pinIcon = this.createCleanPinIcon(theme, isSel, `${r.CaseID || idx}`);
+                            const coordStr = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+                            const gmapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
 
                             const popupHtml = `
-                                <div class="text-xs leading-6 min-w-[220px]">
+                                <div class="text-xs leading-6 min-w-[235px]">
                                     <div class="font-black text-amber-400 border-b border-slate-700/80 pb-1 mb-1.5">${r.OffenderName || 'غير مسجل'}</div>
                                     <div><span class="text-slate-400">رقم المحضر:</span> <strong class="text-sky-300 font-mono">${r.CaseNumber || '-'}</strong></div>
+                                    <div><span class="text-slate-400">رقم القرار:</span> <strong class="text-amber-200 font-mono">${r.DecisionNumber || '-'}</strong></div>
                                     <div><span class="text-slate-400">كود المتغير:</span> <strong class="text-emerald-300 font-mono">${r.VariableCode || '-'}</strong></div>
                                     <div><span class="text-slate-400">حالة التنفيذ:</span> <strong class="text-white">${r.ExecutionStatusName || '-'}</strong></div>
                                     <div class="text-slate-300 mt-1">${r.FullAddress || r.OffenderAddress || ''}</div>
-                                    <div class="text-[10px] text-slate-400 font-mono mt-1">${lat.toFixed(6)}, ${lon.toFixed(6)}</div>
+                                    <div class="text-[10px] text-slate-400 font-mono mt-1">${coordStr}</div>
+                                    <div class="flex items-center gap-1.5 mt-2 pt-1.5 border-t border-slate-800">
+                                        <button type="button" onclick="window.dispatchEvent(new CustomEvent('sovereign-pin-edit', { detail: ${r.CaseID} }))" class="bg-amber-600/25 hover:bg-amber-600 text-amber-300 hover:text-white px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition">تعديل</button>
+                                        <button type="button" onclick="window.dispatchEvent(new CustomEvent('sovereign-pin-copy', { detail: '${coordStr}' }))" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition">نسخ الإحداثي</button>
+                                        <a href="${gmapsUrl}" target="_blank" rel="noopener" class="bg-sky-600/25 hover:bg-sky-600 text-sky-300 hover:text-white px-2 py-0.5 rounded text-[11px] font-bold transition">خرائط جوجل</a>
+                                    </div>
                                 </div>
                             `;
 
@@ -2697,34 +2737,34 @@ def serve_dashboard():
                     });
 
                     this.activeMapPinsCount = count;
+                    this.map.invalidateSize({ pan: false });
                     if (this.shouldAutoFitMap && bounds.length > 0 && this.map._loaded) {
-                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
+                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15, animate: false });
                         this.shouldAutoFitMap = false;
                     }
                 },
                 focusOnMap(row) {
                     this.selectedCaseId = row.CaseID;
-                    this.updateMapPins(this.tableData);
                     const lat = parseFloat(row.Latitude);
                     const lon = parseFloat(row.Longitude);
                     if (!this.map || Number.isNaN(lat) || Number.isNaN(lon)) {
                         alert("لا توجد إحداثيات جغرافية صالحة لهذا السجل");
                         return;
                     }
-                    this.map.setView([lat, lon], 17, { animate: true });
+                    this.map.invalidateSize({ pan: false });
+                    this.map.setView([lat, lon], 17, { animate: false });
                     const marker = this.markersByCaseId[row.CaseID];
                     if (marker) {
-                        setTimeout(() => {
-                            if (typeof this.markersLayer.zoomToShowLayer === 'function') {
-                                this.markersLayer.zoomToShowLayer(marker, () => marker.openPopup());
-                            } else {
-                                marker.openPopup();
-                            }
-                        }, 220);
+                        if (typeof this.markersLayer.zoomToShowLayer === 'function') {
+                            this.markersLayer.zoomToShowLayer(marker, () => marker.openPopup());
+                        } else {
+                            marker.openPopup();
+                        }
                     }
                 },
                 fitAllVisiblePins() {
                     if (!this.map) return;
+                    this.map.invalidateSize({ pan: false });
                     const bounds = L.latLngBounds([]);
                     (this.tableData || []).forEach(r => {
                         const lat = parseFloat(r.Latitude);
@@ -2732,7 +2772,41 @@ def serve_dashboard():
                         if (!Number.isNaN(lat) && !Number.isNaN(lon)) bounds.extend([lat, lon]);
                     });
                     if (bounds.isValid()) {
-                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
+                        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15, animate: false });
+                    }
+                },
+                jumpToCoordinates() {
+                    if (!this.map || !this.jumpCoordsInput) return;
+                    const parts = this.jumpCoordsInput.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+                    if (parts.length < 2) {
+                        alert("أدخل خط العرض وخط الطول مثل: 31.489788, 30.466545");
+                        return;
+                    }
+                    const lat = parseFloat(parts[0]);
+                    const lon = parseFloat(parts[1]);
+                    if (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+                        alert("إحداثيات غير صالحة");
+                        return;
+                    }
+                    this.map.invalidateSize({ pan: false });
+                    this.map.setView([lat, lon], 16, { animate: false });
+                },
+                toggleMeasureMode() {
+                    this.measureMode = !this.measureMode;
+                    if (!this.measureMode) {
+                        this.measureDistanceText = this.measureDistanceText || '';
+                    } else {
+                        this.clearMeasurement();
+                        this.measureMode = true;
+                        this.measureDistanceText = 'انقر على نقطتين على الخريطة لقياس المسافة';
+                    }
+                },
+                clearMeasurement() {
+                    this.measurePoints = [];
+                    this.measureDistanceText = '';
+                    if (this.measureLayer && this.map) {
+                        this.map.removeLayer(this.measureLayer);
+                        this.measureLayer = null;
                     }
                 },
                 switchMapLayer(layerName) {
@@ -2749,6 +2823,7 @@ def serve_dashboard():
                     } else {
                         if (this.streetsLayer) this.streetsLayer.addTo(this.map);
                     }
+                    this.map.invalidateSize({ pan: false });
                 },
                 captureCurrentLocation() {
                     if (!navigator.geolocation) {
@@ -2928,11 +3003,11 @@ def serve_dashboard():
                 initMap() {
                     if(typeof L === 'undefined') return;
                     if(this.map) {
-                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 150);
+                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize({ pan: false }); }, 150);
                         return;
                     }
                     try {
-                        this.map = L.map('map', { zoomAnimation: true, preferCanvas: false }).setView([30.165, 31.345], 12);
+                        this.map = L.map('map', { zoomAnimation: false, markerZoomAnimation: false, fadeAnimation: false }).setView([30.165, 31.345], 12);
                         this.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri World Imagery' });
                         this.labelsLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri Reference' });
                         this.streetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OpenStreetMap' });
@@ -2950,13 +3025,40 @@ def serve_dashboard():
                             this.mapCursorCoords = 'Lat: -- | Lon: --';
                         });
 
+                        this.map.on('click', (e) => {
+                            if (!this.measureMode) return;
+                            this.measurePoints.push(e.latlng);
+                            if (this.measurePoints.length === 1) {
+                                this.measureDistanceText = 'اختر النقطة الثانية لقياس المسافة';
+                            } else if (this.measurePoints.length >= 2) {
+                                const p1 = this.measurePoints[0];
+                                const p2 = this.measurePoints[1];
+                                if (this.measureLayer) this.map.removeLayer(this.measureLayer);
+                                this.measureLayer = L.polyline([p1, p2], { color: '#38bdf8', weight: 3, dashArray: '6, 6' }).addTo(this.map);
+                                const meters = this.map.distance(p1, p2);
+                                this.measureDistanceText = meters >= 1000
+                                    ? `المسافة: ${(meters / 1000).toFixed(2)} كم`
+                                    : `المسافة: ${Math.round(meters)} م`;
+                                this.measureMode = false;
+                                this.measurePoints = [];
+                            }
+                        });
+
+                        window.addEventListener('sovereign-pin-edit', (ev) => {
+                            const row = this.rowsByCaseId[ev.detail];
+                            if (row) this.editCase(row);
+                        });
+                        window.addEventListener('sovereign-pin-copy', (ev) => {
+                            this.copyCoordsText(ev.detail);
+                        });
+
                         window.addEventListener('offline', () => { this.mapOfflineNotice = true; });
-                        window.addEventListener('online', () => { this.mapOfflineNotice = false; if(this.map && this.map._loaded) this.map.invalidateSize(); });
-                        window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize(); });
+                        window.addEventListener('online', () => { this.mapOfflineNotice = false; if(this.map && this.map._loaded) this.map.invalidateSize({ pan: false }); });
+                        window.addEventListener('resize', () => { if(this.map && this.map._loaded) this.map.invalidateSize({ pan: false }); });
 
                         this.satelliteLayer.addTo(this.map);
                         this.ensureMarkersContainer();
-                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize(); }, 200);
+                        setTimeout(() => { if(this.map && this.map._loaded) this.map.invalidateSize({ pan: false }); }, 200);
                     } catch(e) {
                         this.mapOfflineNotice = true;
                     }
