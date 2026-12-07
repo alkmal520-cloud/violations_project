@@ -2636,10 +2636,7 @@ def serve_dashboard():
                                 const mergedD = Array.from(new Set([...this.defaultDistricts, ...data.districts]));
                                 if (mergedD.length !== this.defaultDistricts.length) this.defaultDistricts = mergedD;
                             }
-                            if (Array.isArray(data.violation_types) && data.violation_types.length > 0) {
-                                const mergedV = Array.from(new Set([...this.defaultViolationTypes, ...data.violation_types]));
-                                if (mergedV.length !== this.defaultViolationTypes.length) this.defaultViolationTypes = mergedV;
-                            }
+              
                             this.updateChart(data.status_breakdown || {});
                         }
                     } catch(e) {}
