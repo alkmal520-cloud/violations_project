@@ -3017,19 +3017,33 @@ def serve_dashboard():
                     } catch(e) { alert("خطأ في الاتصال بالخادم"); }
                 },
                 async scanArchiveDocument() {
-                    if(!this.currentCaseId) { alert("يجب حفظ السجل أو فتحه أولاً قبل إجراء المسح الضوئي"); return; }
-                    try {
-                        let res = await fetch(`/api/cases/${this.currentCaseId}/archive/scan`, {
-                            method: 'POST',
-                            headers: { 'Authorization': 'Bearer ' + this.authToken }
-                        });
-                        let data = await res.json();
-                        if(res.ok && data.status === 'success') {
-                            alert("✔ " + data.message);
-                            this.loadCaseArchive(this.currentCaseId);
-                        } else { alert(data.detail || data.message || "فشل إجراء المسح الضوئي"); }
-                    } catch(e) { alert("حدث خطأ أثناء الاتصال بالماسح الضوئي"); }
-                },
+    if (!this.currentCaseId) {
+        alert("يجب حفظ السجل أو فتحه أولاً قبل إجراء المسح الضوئي");
+        return;
+    }
+    try {
+        const res = await fetch("http://127.0.0.1:8765/scan-and-upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                server_url: window.location.origin,
+                token: this.authToken,
+                case_id: this.currentCaseId,
+                dpi: 200,
+                format_ext: "jpg"
+            })
+        });
+        const data = await res.json();
+        if (res.ok && data.status === "success") {
+            alert("✔ " + (data.message || "تم المسح الضوئي والرفع بنجاح"));
+            this.loadCaseArchive(this.currentCaseId);
+        } else {
+            alert("⚠ " + (data.detail || data.message || "تعذر إتمام المسح الضوئي من السكنر"));
+        }
+    } catch (e) {
+        alert("تعذر الوصول لأداة السكنر المحلية (http://127.0.0.1:8765). تأكد من تشغيل scanner_agent.py على جهازك.");
+    }
+},
                 async openBackupModal() {
                     try {
                         let res = await fetch('/api/admin/backups', { headers: { 'Authorization': 'Bearer ' + this.authToken } });
