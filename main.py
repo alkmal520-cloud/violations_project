@@ -484,72 +484,83 @@ def build_search_query_parts(
     if q and normalize_search_text(q):
         clean_q = normalize_search_text(q)
         params["q_like"] = f"%{clean_q}%"
-        where_clauses.append(f"""(
-            {_norm_sql_expr('c."VariableCode"')} LIKE :q_like OR
-            {_norm_sql_expr('c."CaseNumber"')} LIKE :q_like OR
-            {_norm_sql_expr('c."DecisionNumber"')} LIKE :q_like OR
-            {_norm_sql_expr('c."Latitude"')} LIKE :q_like OR
-            {_norm_sql_expr('c."Longitude"')} LIKE :q_like OR
-            {_norm_sql_expr('o."OffenderName"')} LIKE :q_like OR
-            {_norm_sql_expr('o."NationalID"')} LIKE :q_like OR
-            {_norm_sql_expr('l."FullAddress"')} LIKE :q_like OR
-            {_norm_sql_expr('l."StreetName"')} LIKE :q_like OR
-            {_norm_sql_expr('l."DistrictName"')} LIKE :q_like OR
-            {_norm_sql_expr('vt."ViolationTypeName"')} LIKE :q_like
-        )""")
+        where_clauses.append(
+            f"({_norm_sql_expr('c.\"VariableCode\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('c.\"CaseNumber\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('c.\"DecisionNumber\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('c.\"Latitude\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('c.\"Longitude\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('o.\"OffenderName\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('o.\"NationalID\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('l.\"FullAddress\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('l.\"StreetName\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('l.\"DistrictName\"')} LIKE :q_like OR "
+            f"{_norm_sql_expr('vt.\"ViolationTypeName\"')} LIKE :q_like)"
+        )
 
     if var_code and normalize_search_text(var_code):
         params["var_code"] = f"%{normalize_search_text(var_code)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'c."VariableCode"\')} LIKE :var_code')
+        expr = _norm_sql_expr('c."VariableCode"')
+        where_clauses.append(f"{expr} LIKE :var_code")
 
     if case_no and normalize_search_text(case_no):
         params["case_no"] = f"%{normalize_search_text(case_no)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'c."CaseNumber"\')} LIKE :case_no')
+        expr = _norm_sql_expr('c."CaseNumber"')
+        where_clauses.append(f"{expr} LIKE :case_no")
 
     if decision_no and normalize_search_text(decision_no):
         params["decision_no"] = f"%{normalize_search_text(decision_no)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'c."DecisionNumber"\')} LIKE :decision_no')
+        expr = _norm_sql_expr('c."DecisionNumber"')
+        where_clauses.append(f"{expr} LIKE :decision_no")
 
     if national_id and normalize_search_text(national_id):
         params["nid"] = f"%{normalize_search_text(national_id)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'o."NationalID"\')} LIKE :nid')
+        expr = _norm_sql_expr('o."NationalID"')
+        where_clauses.append(f"{expr} LIKE :nid")
 
     if lat and normalize_search_text(lat):
         params["lat"] = f"%{normalize_search_text(lat)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'c."Latitude"\')} LIKE :lat')
+        expr = _norm_sql_expr('c."Latitude"')
+        where_clauses.append(f"{expr} LIKE :lat")
 
     if lon and normalize_search_text(lon):
         params["lon"] = f"%{normalize_search_text(lon)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'c."Longitude"\')} LIKE :lon')
+        expr = _norm_sql_expr('c."Longitude"')
+        where_clauses.append(f"{expr} LIKE :lon")
 
     if offender and normalize_search_text(offender):
         params["offender"] = f"%{normalize_search_text(offender)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'o."OffenderName"\')} LIKE :offender')
+        expr = _norm_sql_expr('o."OffenderName"')
+        where_clauses.append(f"{expr} LIKE :offender")
 
     if address and normalize_search_text(address):
         addr_filter = f"%{normalize_search_text(address)}%"
         params["address"] = addr_filter
-        where_clauses.append(f"""(
-            {_norm_sql_expr('l."FullAddress"')} LIKE :address OR
-            {_norm_sql_expr('l."StreetName"')} LIKE :address OR
-            {_norm_sql_expr('o."OffenderAddress"')} LIKE :address
-        )""")
+        where_clauses.append(
+            f"({_norm_sql_expr('l.\"FullAddress\"')} LIKE :address OR "
+            f"{_norm_sql_expr('l.\"StreetName\"')} LIKE :address OR "
+            f"{_norm_sql_expr('o.\"OffenderAddress\"')} LIKE :address)"
+        )
 
     if vtype_val:
         params["vtype"] = f"%{vtype_val}%"
-        where_clauses.append(f'{_norm_sql_expr(\'vt."ViolationTypeName"\')} LIKE :vtype')
+        expr = _norm_sql_expr('vt."ViolationTypeName"')
+        where_clauses.append(f"{expr} LIKE :vtype")
 
     if verifiable and normalize_search_text(verifiable):
         params["verifiable"] = f"%{normalize_search_text(verifiable)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'es."VerifiableState"\')} LIKE :verifiable')
+        expr = _norm_sql_expr('es."VerifiableState"')
+        where_clauses.append(f"{expr} LIKE :verifiable")
 
     if status and normalize_search_text(status):
         params["status"] = f"%{normalize_search_text(status)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'es."ExecutionStatusName"\')} LIKE :status')
+        expr = _norm_sql_expr('es."ExecutionStatusName"')
+        where_clauses.append(f"{expr} LIKE :status")
 
     if district and normalize_search_text(district):
         params["district"] = f"%{normalize_search_text(district)}%"
-        where_clauses.append(f'{_norm_sql_expr(\'l."DistrictName"\')} LIKE :district')
+        expr = _norm_sql_expr('l."DistrictName"')
+        where_clauses.append(f"{expr} LIKE :district")
 
     if year is not None:
         params["year"] = int(year)
