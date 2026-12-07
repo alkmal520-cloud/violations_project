@@ -101,14 +101,12 @@ def normalize_search_text(val: Optional[str]) -> str:
     if not val:
         return ""
     s = str(val).strip()
-    # تحويل الأرقام العربية والهندية إلى لاتينية موحدة
     arabic_digits = "٠١٢٣٤٥٦٧٨٩"
     persian_digits = "۰۱۲۳۴۵۶۷۸۹"
     for i, ch in enumerate(arabic_digits):
         s = s.replace(ch, str(i))
     for i, ch in enumerate(persian_digits):
         s = s.replace(ch, str(i))
-    # توحيد الحروف العربية الشائعة
     s = re.sub(r"[إأآا]", "ا", s)
     s = re.sub(r"ى", "ي", s)
     s = re.sub(r"ة", "ه", s)
@@ -412,7 +410,7 @@ def ensure_search_indexes():
 
 ensure_search_indexes()
 
-app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.3")
+app = FastAPI(title="نظام إدارة المحاضر - المنظومة السيادية المؤمنة", version="26.12.4")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -481,86 +479,86 @@ def build_search_query_parts(
 
     vtype_val = normalize_search_text(vtype or v_type or "")
 
+    c_varcode = _norm_sql_expr('c."VariableCode"')
+    c_caseno = _norm_sql_expr('c."CaseNumber"')
+    c_decno = _norm_sql_expr('c."DecisionNumber"')
+    c_lat = _norm_sql_expr('c."Latitude"')
+    c_lon = _norm_sql_expr('c."Longitude"')
+    o_name = _norm_sql_expr('o."OffenderName"')
+    o_nid = _norm_sql_expr('o."NationalID"')
+    o_addr = _norm_sql_expr('o."OffenderAddress"')
+    l_full = _norm_sql_expr('l."FullAddress"')
+    l_street = _norm_sql_expr('l."StreetName"')
+    l_dist = _norm_sql_expr('l."DistrictName"')
+    vt_name = _norm_sql_expr('vt."ViolationTypeName"')
+    es_ver = _norm_sql_expr('es."VerifiableState"')
+    es_stat = _norm_sql_expr('es."ExecutionStatusName"')
+
     if q and normalize_search_text(q):
         clean_q = normalize_search_text(q)
         params["q_like"] = f"%{clean_q}%"
         where_clauses.append(
-            f"({_norm_sql_expr('c.\"VariableCode\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('c.\"CaseNumber\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('c.\"DecisionNumber\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('c.\"Latitude\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('c.\"Longitude\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('o.\"OffenderName\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('o.\"NationalID\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('l.\"FullAddress\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('l.\"StreetName\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('l.\"DistrictName\"')} LIKE :q_like OR "
-            f"{_norm_sql_expr('vt.\"ViolationTypeName\"')} LIKE :q_like)"
+            f"({c_varcode} LIKE :q_like OR "
+            f"{c_caseno} LIKE :q_like OR "
+            f"{c_decno} LIKE :q_like OR "
+            f"{c_lat} LIKE :q_like OR "
+            f"{c_lon} LIKE :q_like OR "
+            f"{o_name} LIKE :q_like OR "
+            f"{o_nid} LIKE :q_like OR "
+            f"{l_full} LIKE :q_like OR "
+            f"{l_street} LIKE :q_like OR "
+            f"{l_dist} LIKE :q_like OR "
+            f"{vt_name} LIKE :q_like)"
         )
 
     if var_code and normalize_search_text(var_code):
         params["var_code"] = f"%{normalize_search_text(var_code)}%"
-        expr = _norm_sql_expr('c."VariableCode"')
-        where_clauses.append(f"{expr} LIKE :var_code")
+        where_clauses.append(f"{c_varcode} LIKE :var_code")
 
     if case_no and normalize_search_text(case_no):
         params["case_no"] = f"%{normalize_search_text(case_no)}%"
-        expr = _norm_sql_expr('c."CaseNumber"')
-        where_clauses.append(f"{expr} LIKE :case_no")
+        where_clauses.append(f"{c_caseno} LIKE :case_no")
 
     if decision_no and normalize_search_text(decision_no):
         params["decision_no"] = f"%{normalize_search_text(decision_no)}%"
-        expr = _norm_sql_expr('c."DecisionNumber"')
-        where_clauses.append(f"{expr} LIKE :decision_no")
+        where_clauses.append(f"{c_decno} LIKE :decision_no")
 
     if national_id and normalize_search_text(national_id):
         params["nid"] = f"%{normalize_search_text(national_id)}%"
-        expr = _norm_sql_expr('o."NationalID"')
-        where_clauses.append(f"{expr} LIKE :nid")
+        where_clauses.append(f"{o_nid} LIKE :nid")
 
     if lat and normalize_search_text(lat):
         params["lat"] = f"%{normalize_search_text(lat)}%"
-        expr = _norm_sql_expr('c."Latitude"')
-        where_clauses.append(f"{expr} LIKE :lat")
+        where_clauses.append(f"{c_lat} LIKE :lat")
 
     if lon and normalize_search_text(lon):
         params["lon"] = f"%{normalize_search_text(lon)}%"
-        expr = _norm_sql_expr('c."Longitude"')
-        where_clauses.append(f"{expr} LIKE :lon")
+        where_clauses.append(f"{c_lon} LIKE :lon")
 
     if offender and normalize_search_text(offender):
         params["offender"] = f"%{normalize_search_text(offender)}%"
-        expr = _norm_sql_expr('o."OffenderName"')
-        where_clauses.append(f"{expr} LIKE :offender")
+        where_clauses.append(f"{o_name} LIKE :offender")
 
     if address and normalize_search_text(address):
         addr_filter = f"%{normalize_search_text(address)}%"
         params["address"] = addr_filter
-        where_clauses.append(
-            f"({_norm_sql_expr('l.\"FullAddress\"')} LIKE :address OR "
-            f"{_norm_sql_expr('l.\"StreetName\"')} LIKE :address OR "
-            f"{_norm_sql_expr('o.\"OffenderAddress\"')} LIKE :address)"
-        )
+        where_clauses.append(f"({l_full} LIKE :address OR {l_street} LIKE :address OR {o_addr} LIKE :address)")
 
     if vtype_val:
         params["vtype"] = f"%{vtype_val}%"
-        expr = _norm_sql_expr('vt."ViolationTypeName"')
-        where_clauses.append(f"{expr} LIKE :vtype")
+        where_clauses.append(f"{vt_name} LIKE :vtype")
 
     if verifiable and normalize_search_text(verifiable):
         params["verifiable"] = f"%{normalize_search_text(verifiable)}%"
-        expr = _norm_sql_expr('es."VerifiableState"')
-        where_clauses.append(f"{expr} LIKE :verifiable")
+        where_clauses.append(f"{es_ver} LIKE :verifiable")
 
     if status and normalize_search_text(status):
         params["status"] = f"%{normalize_search_text(status)}%"
-        expr = _norm_sql_expr('es."ExecutionStatusName"')
-        where_clauses.append(f"{expr} LIKE :status")
+        where_clauses.append(f"{es_stat} LIKE :status")
 
     if district and normalize_search_text(district):
         params["district"] = f"%{normalize_search_text(district)}%"
-        expr = _norm_sql_expr('l."DistrictName"')
-        where_clauses.append(f"{expr} LIKE :district")
+        where_clauses.append(f"{l_dist} LIKE :district")
 
     if year is not None:
         params["year"] = int(year)
@@ -1746,6 +1744,13 @@ def serve_dashboard():
         .leaflet-popup-tip { background: rgba(15, 23, 42, 0.98); border: 1px solid rgba(148, 163, 184, 0.25); }
         .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }
         .leaflet-container a.leaflet-popup-close-button:hover { color: #ffffff; }
+        select.compact-filter-select {
+            max-width: 100%;
+            width: 100%;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            overflow: hidden;
+        }
         [x-cloak] { display: none !important; }
     </style>
 </head>
@@ -1838,7 +1843,7 @@ def serve_dashboard():
 
         <!-- الخريطة الموسعة الفائقة وكرت الرسم البياني المدمج المتناسق -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-4 flex flex-col justify-between">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-4 flex flex-col justify-between min-w-0">
                 <div class="flex justify-between items-center mb-1">
                     <div>
                         <h3 class="text-sm font-extrabold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-chart-pie text-blue-400"></i> حالات التنفيذ التفاعلي</h3>
@@ -1849,7 +1854,7 @@ def serve_dashboard():
                 <div class="relative w-full h-[355px] flex justify-center items-center"><canvas id="statusChart"></canvas></div>
             </div>
 
-            <div class="bg-slate-900/90 backdrop-blur-sm p-5 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-8 flex flex-col justify-between">
+            <div class="bg-slate-900/90 backdrop-blur-sm p-5 rounded-2xl border border-slate-800/90 shadow-xl lg:col-span-8 flex flex-col justify-between min-w-0">
                 <div class="flex justify-between items-center mb-2.5 flex-wrap gap-2">
                     <div class="flex items-center gap-2.5 flex-wrap">
                         <h3 class="text-sm font-extrabold text-slate-100 flex items-center gap-1.5"><i class="fa-solid fa-location-dot text-rose-400"></i> الخريطة الجغرافية التفاعلية</h3>
@@ -1895,37 +1900,37 @@ def serve_dashboard():
         <!-- أدوات البحث المتقدم الشاملة -->
         <div class="bg-slate-900/90 backdrop-blur-sm p-4 rounded-2xl border border-slate-800/90 space-y-3.5 shadow-lg">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-amber-400 mb-1 font-bold">بحث دقيق: كود المتغير</label>
-                    <input type="text" autocomplete="off" name="filter_var_code" x-model="searchVarCode" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_var_code_x" x-model="searchVarCode" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بكود المتغير..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-blue-400 mb-1 font-bold">بحث دقيق: رقم المحضر</label>
-                    <input type="text" autocomplete="off" name="filter_case_no" x-model="searchCaseNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_case_no_x" x-model="searchCaseNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق برقم المحضر..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-purple-400 mb-1 font-bold">بحث دقيق: قرار المحافظ</label>
-                    <input type="text" autocomplete="off" name="filter_decision_no" x-model="searchDecisionNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_decision_no_x" x-model="searchDecisionNo" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث برقم قرار المحافظ..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-indigo-400 mb-1 font-bold">بحث دقيق: الرقم القومي للمخالف</label>
-                    <input type="text" autocomplete="off" name="filter_national_id" x-model="searchNationalID" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_national_id_x" x-model="searchNationalID" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث دقيق بالرقم القومي..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-emerald-400 mb-1 font-bold">حالة المتغير</label>
-                    <select x-model="verifiableFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200 cursor-pointer">
+                    <select x-model="verifiableFilter" @change="shouldAutoFitMap=true; loadData(1)" class="compact-filter-select bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-emerald-500 text-slate-200 cursor-pointer">
                         <option value="">جميع حالات المتغير</option>
                         <option value="تم الرفع">تم الرفع</option>
                         <option value="لم يتم الرفع">لم يتم الرفع</option>
                         <option value="محضر تعذر">محضر تعذر</option>
                     </select>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-cyan-400 mb-1 font-bold">حالة التنفيذ</label>
-                    <select x-model="statusFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
+                    <select x-model="statusFilter" @change="shouldAutoFitMap=true; loadData(1)" class="compact-filter-select bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع حالات التنفيذ</option>
                         <option value="تنفيذ جزئي">تنفيذ جزئي</option>
                         <option value="تنفيذ كلي">تنفيذ كلي</option>
@@ -1938,18 +1943,18 @@ def serve_dashboard():
                         <option value="طلب تصالح">طلب تصالح</option>
                     </select>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-orange-400 mb-1 font-bold">نوع المخالفة</label>
-                    <select x-model="vtypeFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
+                    <select x-model="vtypeFilter" @change="shouldAutoFitMap=true; loadData(1)" class="compact-filter-select bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع أنواع المخالفات</option>
                         <template x-for="vt in defaultViolationTypes" :key="vt">
-                            <option :value="vt" x-text="vt"></option>
+                            <option :value="vt" x-text="vt.length > 42 ? vt.slice(0, 42) + '...' : vt"></option>
                         </template>
                     </select>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-[11px] text-teal-400 mb-1 font-bold">المناطق والأحياء</label>
-                    <select x-model="districtFilter" @change="shouldAutoFitMap=true; loadData(1)" class="w-full max-w-full truncate bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
+                    <select x-model="districtFilter" @change="shouldAutoFitMap=true; loadData(1)" class="compact-filter-select bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 cursor-pointer">
                         <option value="">جميع المناطق والأحياء</option>
                         <template x-for="d in defaultDistricts" :key="d">
                             <option :value="d" x-text="d"></option>
@@ -1959,20 +1964,20 @@ def serve_dashboard():
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input type="text" autocomplete="off" name="filter_offender" x-model="searchOffender" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" autocomplete="off" name="filter_address" x-model="searchAddress" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
-                <input type="text" autocomplete="off" name="filter_lat" x-model="searchLat" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
-                <input type="text" autocomplete="off" name="filter_lon" x-model="searchLon" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_offender_x" x-model="searchOffender" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث باسم المخالف..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_address_x" x-model="searchAddress" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="ابحث بالعنوان أو الشارع..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white">
+                <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_lat_x" x-model="searchLat" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط العرض (Latitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
+                <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_lon_x" x-model="searchLon" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="خط الطول (Longitude)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-white font-mono">
             </div>
 
             <div class="flex flex-wrap gap-3 items-center justify-between pt-2.5 border-t border-slate-800/80">
                 <div class="relative flex-1 min-w-[280px]">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input type="text" autocomplete="off" name="filter_global_q" x-model="searchQuery" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" autocomplete="new-password" name="filter_global_q_x" x-model="searchQuery" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="بحث عام سريع في كافة الحقول..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs outline-none focus:border-blue-500 transition text-white">
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="filter_year_num" autocomplete="new-password" data-lpignore="true" x-model="yearFilter" @input="yearFilter = String(yearFilter || '').replace(/[^0-9٠-٩۰-۹]/g, '');" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
-                    <button @click="searchVarCode=''; searchCaseNo=''; searchDecisionNo=''; searchNationalID=''; searchLat=''; searchLon=''; searchOffender=''; searchAddress=''; searchQuery=''; verifiableFilter=''; statusFilter=''; districtFilter=''; vtypeFilter=''; yearFilter=''; selectedCaseId=null; shouldAutoFitMap=true; loadData(1);" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-700 cursor-pointer">مسح جميع الفلاتر</button>
+                    <input type="text" readonly @focus="$event.target.removeAttribute('readonly')" inputmode="numeric" pattern="[0-9]*" name="filter_year_x" autocomplete="new-password" data-lpignore="true" x-model="yearFilter" @input="yearFilter = String(yearFilter || '').replace(/[^0-9٠-٩۰-۹]/g, '');" @input.debounce.300ms="shouldAutoFitMap=true; loadData(1)" placeholder="السنة" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-500 text-slate-200 font-mono">
+                    <button @click="resetAllFilters()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs transition border border-slate-700 cursor-pointer">مسح جميع الفلاتر</button>
                 </div>
             </div>
         </div>
@@ -2527,6 +2532,25 @@ def serve_dashboard():
                     }
                     return out.trim();
                 },
+                resetAllFilters() {
+                    this.searchVarCode = '';
+                    this.searchCaseNo = '';
+                    this.searchDecisionNo = '';
+                    this.searchNationalID = '';
+                    this.searchLat = '';
+                    this.searchLon = '';
+                    this.searchOffender = '';
+                    this.searchAddress = '';
+                    this.searchQuery = '';
+                    this.verifiableFilter = '';
+                    this.statusFilter = '';
+                    this.districtFilter = '';
+                    this.vtypeFilter = '';
+                    this.yearFilter = '';
+                    this.selectedCaseId = null;
+                    this.shouldAutoFitMap = true;
+                    this.loadData(1);
+                },
                 buildFilterQueryString() {
                     let params = new URLSearchParams();
                     if (this.searchQuery && this.searchQuery.trim()) params.append('q', this.searchQuery.trim());
@@ -2561,9 +2585,14 @@ def serve_dashboard():
                             this.authToken = data.access_token;
                             this.currentUser = data.username;
                             this.currentRole = data.role;
+                            this.searchNationalID = '';
                             this.yearFilter = '';
                             this.shouldAutoFitMap = true;
                             this.$nextTick(() => {
+                                setTimeout(() => {
+                                    this.searchNationalID = '';
+                                    this.yearFilter = '';
+                                }, 120);
                                 this.waitForLeafletAndInit(() => {
                                     this.loadStats();
                                     this.loadData(1);
